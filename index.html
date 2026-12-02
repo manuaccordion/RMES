@@ -2639,6 +2639,12 @@ table.data.sell-table .sell-drill{
 
         <p><b>Top KPIs</b>: YTD + Forecast Revenue, Final LY 2025 reference, Δ vs Final LY, OTB already acquired.</p>
 
+        <h4 style="margin:14px 0 6px 0;color:#5a3a14">When a room is not in the inventory</h4>
+        <p style="margin:0 0 8px 0">The forecast model works <b>room type by room type</b>, while OTB counts every night. When the PMS sends a room name the inventory does not know &mdash; a name changed, a new room &mdash; the booking is not thrown away: it goes into a bucket called <b>Other</b>. Its revenue still counts in the month totals, but it has no room type, so the forecast model never sees it.</p>
+        <p style="margin:0 0 8px 0">Two rules keep the column honest when that happens. <b>Occupancy is computed on the same nights as the revenue and the ADR</b>, so the three cells of a row can never tell different stories. And <b>the forecast is never below OTB</b>: nights already booked are money on the books, so if the model comes out lower it has lost something, and the figure falls back to OTB. The console says so at every load, naming the rooms the inventory does not know.</p>
+        <p style="margin:0 0 8px 0">A month brought back to OTB this way shows the same figure as the OTB column, which on its own looks exactly like a closed month. So <b>the tooltip says it</b>: hover the occupancy or the revenue and it reads &ldquo;falls back to what is already on the books &mdash; read it as a floor, not as a forecast&rdquo;. Only a month that is really over says &ldquo;not an estimate&rdquo;.</p>
+        <p style="margin:0 0 10px 0;font-size:12.5px;color:var(--ink-2)">It is a patch, not a cure: a room sitting in <b>Other</b> is also missing from OCC by Room Type, from the Base Price sample and from RMES. The real fix is to add it to the property&rsquo;s inventory.</p>
+
         <h4 style="margin:14px 0 6px 0;color:#5a3a14">How the forecast is built</h4>
         <p style="margin:0 0 10px 0">In one sentence: <b>for every single night we take the rooms already sold, subtract the ones that will cancel, and add the rooms we can still expect to sell &mdash; based on how nights just like that one behaved in the past.</b> The month is the sum of its nights. Nights already gone are actuals, not estimates.</p>
         <p style="margin:0 0 10px 0">Everything below is computed <b>per night and per room type</b>. Take Saturday 12 September, the Deluxe rooms: today is 1 August, so that night is <b>42 days away</b>. Here is what happens, in order.</p>

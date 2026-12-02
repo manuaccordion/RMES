@@ -22,7 +22,7 @@
    "sto guardando il codice nuovo o quello in cache?". Si legge nel pannello
    di sincronizzazione (clic sul chip in alto) alla voce "Code version".
    DA AGGIORNARE a ogni modifica di engine.js. */
-const ENGINE_BUILD = '2026-11-17a · correzioni 2025 sopra i dati di Beddy (luglio-dicembre, +24.327)';
+const ENGINE_BUILD = '2026-11-30b · Overview: occupazione coerente col ricavo, previsione mai sotto l OTB, e il tooltip dice quando ha ripiegato';
 const RMES_CLOUD = (function(){
   // Chiavi localStorage da sincronizzare (decisioni + config).
   const SYNC_KEYS = [
@@ -18415,16 +18415,34 @@ function _aggForecastImpl(structKey){
       totFcstRn += fcstRn;
       totFcstRev += fcstRev;
     }
+    /* totFcstRn somma il ciclo qui sopra, che gira sui tipi di camera
+       dell'INVENTARIO. m.otbRn invece conta tutte le notti del mese, inventario
+       o no. Finche' ogni prenotazione sta su un tipo configurato le due cose
+       coincidono; appena una camera non e' in inventario - un nome cambiato nel
+       PMS, una camera nuova - il ciclo la perde e totFcstRn scende sotto l'OTB.
+       Da qui due guasti che si sono visti su Firenze Suite:
+         - i mesi chiusi mostravano ricavo e ADR giusti (presi da m.otbRn) ma
+           occupazione 0%, perche' l'occupazione leggeva totFcstRn;
+         - i mesi futuri mostravano previsione 0 con l'OTB pieno di prenotazioni.
+       Il previsto non puo' stare sotto il gia' prenotato: quelli sono soldi
+       sui libri. Se il modello per tipo di camera viene fuori piu' basso, ha
+       perso qualcosa, e il minimo certo e' l'OTB. */
     if (monthState === 'PAST'){
       m.fcstRn = m.otbRn;
       m.fcstRev = m.otbRev;
+    } else if (totFcstRn < m.otbRn - 0.5 || totFcstRev < m.otbRev - 0.5){
+      m.fcstRn = m.otbRn;
+      m.fcstRev = m.otbRev;
+      m.fcstSottoOtb = { rnModello: totFcstRn, revModello: totFcstRev };
     } else {
       m.fcstRn = totFcstRn;
       m.fcstRev = totFcstRev;
     }
     m.adr = m.fcstRn > 0 ? m.fcstRev/m.fcstRn : 0;
     const cap = totRooms * m.days;
-    m.occ = cap > 0 ? totFcstRn/cap : 0;
+    /* l'occupazione segue lo stesso numero del ricavo e dell'ADR, altrimenti le
+       tre celle della stessa colonna raccontano storie diverse */
+    m.occ = cap > 0 ? m.fcstRn/cap : 0;
     m.otbOcc = cap > 0 ? m.otbRn/cap : 0;
     m.finalLyOcc = cap > 0 ? m.finalLyRn/cap : 0;
     m.finalLyAdr = m.finalLyRn > 0 ? m.finalLyRev/m.finalLyRn : 0;
@@ -18556,6 +18574,31 @@ function _aggForecastImpl(structKey){
       } catch(e){}
     }
   }
+  /* Se qualche mese e' caduto sull'OTB, il modello per tipo di camera ha perso
+     delle notti. Quasi sempre vuol dire che nel PMS c'e' una camera che
+     l'inventario non conosce, e allora non e' solo l'Overview a sbagliare:
+     anche OCC per tipo di camera, il campione del Base Price e RMES lavorano
+     su un inventario incompleto. Va detto, non nascosto. */
+  const _sotto = Object.keys(monthly).filter(k => monthly[k].fcstSottoOtb);
+  if (_sotto.length){
+    const _fuori = {};
+    try {
+      const _lista = (_BOOKINGS_BY_STRUCT && _BOOKINGS_BY_STRUCT[sel]) || BOOKINGS;
+      const _chiavi = new Set(structKeysFor(sel));
+      for (const b of _lista){
+        if (b.cancelled || !b.room) continue;
+        if (!_BOOKINGS_BY_STRUCT && !_chiavi.has(b.struct)) continue;
+        if (inventory[b.room] == null) _fuori[b.room] = (_fuori[b.room] || 0) + 1;
+      }
+    } catch(e){}
+    console.warn('[Overview] ' + sel + ': in ' + _sotto.length + ' mesi il modello per tipo di camera'
+      + ' stava sotto l\'OTB, quindi la previsione e\' stata riportata all\'OTB (' + _sotto.join(' ') + ').'
+      + (Object.keys(_fuori).length
+          ? ' Camere che l\'inventario non conosce: ' + Object.keys(_fuori).map(r => r + ' (' + _fuori[r] + ')').join(', ')
+            + '. Vanno aggiunte a CFG.structures.' + sel + '.rooms.'
+          : ' Nessuna camera fuori inventario: la causa e\' nel modello di pickup.'));
+  }
+
   return {
     sel, inventory, rtList, baseRT, totRooms,
     mix, pace, supp, airdna: fcstAirdnaMap(),
@@ -18616,9 +18659,16 @@ function _ovFcstTip(o, ratioAll){
     if (!(otb > 0) || !(otbNet > 0)) return _ovNoEstimate();
     net = otbNet * (rev / otb);
     esatto = Math.abs(resto) < 0.5;
-    note = esatto
-      ? '\nThe month is closed, so this is the same figure as Current OTB — not an estimate.'
-      : '\nScaled from what is on the books, which the forecast expects to shrink through cancellations.';
+    /* Un mese APERTO che coincide col gia' a libro non e' un mese chiuso: e' la
+       previsione che ha perso i suoi tipi di camera (nomi fuori inventario) ed e'
+       stata riportata all'OTB. Dirlo, invece di spacciarla per cifra definitiva. */
+    note = o.sottoOtb
+      ? '\nThe room-type model could not price this month: some rooms in the bookings'
+        + '\nare not in the inventory, so the figure falls back to what is already on'
+        + '\nthe books. Read it as a floor, not as a forecast.'
+      : esatto
+        ? '\nThe month is closed, so this is the same figure as Current OTB — not an estimate.'
+        : '\nScaled from what is on the books, which the forecast expects to shrink through cancellations.';
   } else {
     if (!(ratioAll > 0)) return _ovNoEstimate();
     net = otbNet + resto / ratioAll;
@@ -18911,8 +18961,9 @@ function renderForecast(sel){
       <td class="cell-mono cell-flat" style="background:rgba(142,95,168,.04)">${fmtPct(m.finalLyOcc,1)}</td>
       <td class="cell-mono cell-flat" style="background:rgba(142,95,168,.04);cursor:help" title="${_ovNetTip(m.finalLyRevNet, m.finalLyRn)}">${fmtEUR(m.finalLyAdr)}</td>
       <td class="cell-mono cell-flat" style="background:rgba(142,95,168,.04);cursor:help" title="${_ovNetTip(m.finalLyRevNet, m.finalLyRn)}"><b>${fmtEUR(m.finalLyRev)}</b></td>
-      <td class="cell-mono" style="background:rgba(195,131,59,.04)" title="${m.fcstRn ? Math.round(m.fcstRn) + ' RN of ' + (A.totRooms*m.days) + ' available' : ''}">${fmtPct(m.occ,1)}</td>
-      <td class="cell-mono" style="background:rgba(195,131,59,.04);cursor:help" title="${escapeHtml(_ovFcstTip({rev:m.fcstRev, rn:m.fcstRn, otbRev:m.otbRev, otbRevNet:m.otbRevNet}, _ratioAll))}">${fmtEUR(m.adr)}</td>
+      <td class="cell-mono" style="background:rgba(195,131,59,.04);cursor:help" title="${escapeHtml(m.fcstRn ? Math.round(m.fcstRn) + ' RN of ' + (A.totRooms*m.days) + ' available'
+        + (m.fcstSottoOtb ? '\nFallen back to Current OTB: some rooms in the bookings are not in the\ninventory, so the room-type model could not price this month.' : '') : '')}">${fmtPct(m.occ,1)}</td>
+      <td class="cell-mono" style="background:rgba(195,131,59,.04);cursor:help" title="${escapeHtml(_ovFcstTip({rev:m.fcstRev, rn:m.fcstRn, otbRev:m.otbRev, otbRevNet:m.otbRevNet, sottoOtb:!!m.fcstSottoOtb}, _ratioAll))}">${fmtEUR(m.adr)}</td>
       <td class="cell-mono" style="background:rgba(195,131,59,.04);cursor:help" title="${escapeHtml((() => {
         /* Quando la previsione e' SOTTO il gia' a libro sembra un errore, e non lo
            e': significa che una parte delle prenotazioni verra' cancellata. Le
@@ -18925,7 +18976,7 @@ function renderForecast(sel){
         return 'Lower than the ' + fmtEUR(m.otbRev) + ' already on the books: the engine expects about '
              + fmtEUR(-diff) + ' of it to be cancelled before check-in, based on this property\'s own '
              + 'cancellation history at this distance. Nothing is missing \u2014 it is the expected net.\n\n';
-      })() + _ovFcstTip({rev:m.fcstRev, rn:m.fcstRn, otbRev:m.otbRev, otbRevNet:m.otbRevNet}, _ratioAll))}"><b>${fmtEUR(m.fcstRev)}</b>${(() => {
+      })() + _ovFcstTip({rev:m.fcstRev, rn:m.fcstRn, otbRev:m.otbRev, otbRevNet:m.otbRevNet, sottoOtb:!!m.fcstSottoOtb}, _ratioAll))}"><b>${fmtEUR(m.fcstRev)}</b>${(() => {
         /* BANDA DI AFFIDABILITA'. Il numero da solo non dice quanto fidarsi:
            misurato sui mesi chiusi, l'errore passa dal 6,6% sul mese in corso
            all'11,5% a tre mesi. Mostro l'intervallo sotto il ricavo previsto,
