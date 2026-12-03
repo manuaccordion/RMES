@@ -1754,19 +1754,9 @@ table.data.sell-table .sell-drill{
           <h3>Monthly KPI & Forecast</h3>
           <div class="panel-sub" id="fcst-monthly-sub"></div>
         </div>
-        <div style="display:flex;align-items:center;gap:14px;font-size:11px;color:var(--ink-2);user-select:none">
-          <label style="display:flex;align-items:center;gap:6px;cursor:pointer" title="Show Jan-Apr 2026 (already past)">
-            <input type="checkbox" id="fcst-show-past-cb" style="margin:0;cursor:pointer">
-            <span>+ Jan-Apr 2026</span>
-          </label>
-          <label style="display:flex;align-items:center;gap:6px;cursor:pointer" title="Hide Jan-Apr 2027 (far future, OTB still empty)">
-            <input type="checkbox" id="fcst-hide-future-cb" style="margin:0;cursor:pointer">
-            <span>− Jan-Apr 2027</span>
-          </label>
-          <label style="display:flex;align-items:center;gap:6px;cursor:pointer" title="Show May-Dec 2027, for two full years side by side">
-            <input type="checkbox" id="fcst-show-2027h2-cb" style="margin:0;cursor:pointer">
-            <span>+ May-Dec 2027</span>
-          </label>
+        <div style="display:flex;align-items:center;gap:8px;font-size:11px;color:var(--ink-2);user-select:none">
+          <span>Period</span>
+          <select id="fcst-range-select" style="font-size:11px;font-family:inherit;padding:3px 6px;border:1px solid var(--line);border-radius:5px;background:var(--bg-1);color:var(--ink-1);cursor:pointer"></select>
         </div>
       </div>
       <div class="panel-body flush" id="fcst-monthly-table"></div>
@@ -2633,7 +2623,8 @@ table.data.sell-table .sell-drill{
         <div style="margin:0 0 14px 0;padding:12px 14px;background:#f5f9f5;border-left:4px solid #4a7c59;border-radius:0 6px 6px 0">
           <p style="margin:0 0 6px 0;font-weight:700;color:#2c5c3c">📖 In 30 seconds — what this tab is for</p>
           <p style="margin:0;font-size:13px">One row per month. <b>Where you see how the year is shaping up: budget vs forecast vs OTB.</b> The forecast is automatic — no buttons. It is built <b>night by night</b> from what is already on the books plus the pickup you can still expect, then summed into months.</p>
-          <p style="margin:6px 0 0 0;font-size:13px">The table opens on <b>May 2026 → April 2027</b>, the twelve months you are actually selling. Three tick boxes above it change the span: <b>+ Jan-Apr 2026</b> brings back the months already closed, <b>&minus; Jan-Apr 2027</b> drops the far end, and <b>+ May-Dec 2027</b> adds the rest of 2027. With the first and the third on, the table runs from January 2026 to December 2027 — <b>two whole calendar years side by side</b>. May-Dec 2027 is off by default because at that distance the OTB is still near zero and eight empty rows crowd out the months that matter.</p>
+          <p style="margin:6px 0 0 0;font-size:13px">The table opens on <b>May 2026 → April 2027</b>, the twelve months you are actually selling. The <b>Period</b> dropdown at the top right changes the span, one choice at a time: the <b>selling year</b>, <b>2026</b> or <b>2027</b> as a whole calendar year, or <b>both years</b> end to end. The calendar years are what you want when you look at a year as a year — a closed 2026, or 2027 from January — and the selling year is what you want when you are working. The list is built from the months the forecast actually produced, so it follows the engine forward instead of naming fixed years.</p>
+          <p style="margin:6px 0 0 0;font-size:13px">On the second year, <b>STLY is often near zero and that is correct</b>: it measures what was on the books a year earlier for the same period, and a year out the rooms were usually not on sale yet. The comparison that means something at that distance is <b>Final LY</b>, the closed result of the year before.</p>
         </div>
         <details style="margin:4px 18px 10px 18px"><summary style="cursor:pointer;font-size:12.5px;color:#7a4f1c;font-weight:600;padding:4px 0">Full detail — open only if you need it</summary>
 
@@ -2741,6 +2732,7 @@ table.data.sell-table .sell-drill{
           <li><b>YTD + Forecast (live)</b> — <b>past months</b> = actuals; <b>current month</b> = actuals up to yesterday + forecast for the rest; <b>future months</b> = forecast only.</li>
           <li><b>Budget</b> — budget OCC / ADR / Revenue from the budget files.</li>
           <li><b>Achievement · vs Budget</b> — Revenue OTB ÷ Revenue Budget for that month. ≥95% green, 70–95% neutral, &lt;70% red. Months with no budget loaded show “—”. The header says <i>Achievement</i> once, with <i>vs Budget</i> as the sub-label.</li>
+          <li><b>Budget on a management or on “All”</b> — the budget of a group is the <b>sum of the properties in that group</b>, and nothing else: the figure in the column and the percentage beside it are always the same number. Occupancy is weighted by rooms, so it sits between the occupancy of its members; ADR is the group revenue over the group nights. If <b>one property in the group has no budget for that month, the whole cell goes blank</b> rather than showing a partial total — a total missing one property would make the achievement look far better than it is. That is why 2027 is empty for some groups: a budget has not been loaded for every property yet.</li>
           <li><b>Total row</b> — the last row of the table sums every visible month and stays <b>pinned to the bottom</b> while you scroll. OCC and ADR are recomputed on the totals (not averaged): OCC = total RN / total capacity, ADR = total revenue / total RN. Achievement on the total row is total Revenue OTB / total Revenue Budget.</li>
         </ul>
 

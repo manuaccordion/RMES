@@ -22,7 +22,7 @@
    "sto guardando il codice nuovo o quello in cache?". Si legge nel pannello
    di sincronizzazione (clic sul chip in alto) alla voce "Code version".
    DA AGGIORNARE a ogni modifica di engine.js. */
-const ENGINE_BUILD = '2026-11-30b · Overview: occupazione coerente col ricavo, previsione mai sotto l OTB, e il tooltip dice quando ha ripiegato';
+const ENGINE_BUILD = '2026-12-03a · Overview: budget di gruppo = somma dei membri, STLY e Final LY anche sul 2027, e il periodo si sceglie con una tendina';
 const RMES_CLOUD = (function(){
   // Chiavi localStorage da sincronizzare (decisioni + config).
   const SYNC_KEYS = [
@@ -2423,34 +2423,53 @@ function _forecastBudget(sel, ym, metric){
 }
 function budgetMonthlyFor(sel, ym, metric){
   metric = metric || 'rev';
+  /* Una gestione con UNA sola struttura (Francesca = Alfani, Enis = David's)
+     non e' un aggregato - isAggSel chiede almeno due membri - ma non e'
+     nemmeno una struttura: CFG.structures['francesca'] non esiste e la lettura
+     del budget finiva in TypeError su mezza dashboard. Si delega al membro. */
+  if (typeof isStructGroup === 'function' && isStructGroup(sel) && !isAggSel(sel)){
+    const soli = (typeof structIdsFor === 'function') ? structIdsFor(sel) : [];
+    return soli.length === 1 ? budgetMonthlyFor(soli[0], ym, metric) : 0;
+  }
   if (isAggSel(sel)){
-    const fF = CFG.structures.firenze.budgetByMonth[ym];
-    const fC = CFG.structures.condotta.budgetByMonth[ym];
-    const fA = CFG.structures.alfani.budgetByMonth[ym];
-    if (!fF || !fC || !fA) return 0;
-    if (metric==='rev') return (fF.rev||0) + (fC.rev||0) + (fA.rev||0);
+    /* Le strutture da sommare sono quelle della selezione, NON tre nomi scritti
+       a mano. Con firenze+condotta+alfani cablati, "All Blerina" (firenze,
+       condotta, portenuove, nazionale) mostrava il budget di Alfani e lasciava
+       fuori i due appartamenti: maggio 2026 usciva 204.149 invece di 145.480,
+       mentre l'achievement - che gia' usava i membri giusti - diceva 104%.
+       Il numero in tabella e la percentuale accanto raccontavano due budget
+       diversi. budgetTotalFor era gia' stato corretto cosi'; questa no. */
+    const ids = (typeof structIdsFor === 'function') ? structIdsFor(sel) : [];
+    if (!ids.length) return 0;
+    /* Tutto o niente: se a una struttura della selezione manca il budget per
+       quel mese, il totale sarebbe piu' basso del vero e l'achievement
+       sembrerebbe ottimo. Meglio non mostrare niente. */
+    for (const id of ids){
+      const S = CFG.structures[id];
+      if (!S) return 0;
+      const calcolato = (id === 'davids') || S.budgetIsForecast;
+      if (!calcolato && !(S.budgetByMonth && S.budgetByMonth[ym])) return 0;
+    }
     const y = Math.floor(ym/100), m = ym%100;
     const dim = new Date(y, m, 0).getDate();
-    const capF = CFG.structures.firenze.roomsTotal  * dim;
-    const capC = CFG.structures.condotta.roomsTotal * dim;
-    const capA = CFG.structures.alfani.roomsTotal   * dim;
-    if (metric==='occ'){
-      return (capF*fF.occ + capC*fC.occ + capA*fA.occ) / (capF + capC + capA);
+    let rev = 0, cap = 0, rn = 0;
+    for (const id of ids){
+      const c = (CFG.structures[id].roomsTotal || 0) * dim;
+      rev += budgetMonthlyFor(id, ym, 'rev') || 0;
+      cap += c;
+      rn  += c * (budgetMonthlyFor(id, ym, 'occ') || 0);
     }
-    if (metric==='adr'){
-      const rnF = capF * fF.occ;
-      const rnC = capC * fC.occ;
-      const rnA = capA * fA.occ;
-      const totRn = rnF + rnC + rnA;
-      if (totRn <= 0) return 0;
-      return ((fF.rev||0) + (fC.rev||0) + (fA.rev||0)) / totRn;
-    }
+    if (metric === 'rev') return rev;
+    if (metric === 'occ') return cap > 0 ? rn / cap : 0;
+    if (metric === 'adr') return rn > 0 ? rev / rn : 0;
     return 0;
   }
   if (sel==='davids' || (CFG.structures[sel] && CFG.structures[sel].budgetIsForecast)){
     return _forecastBudget(sel, ym, metric);
   }
-  const f = CFG.structures[sel].budgetByMonth[ym];
+  const S = CFG.structures[sel];
+  if (!S || !S.budgetByMonth) return 0;
+  const f = S.budgetByMonth[ym];
   if (!f) return 0;
   return f[metric] || 0;
 }
@@ -18111,35 +18130,52 @@ function _aggForecastImpl(structKey){
       const dymd = ymdNum(y, mo, d);
       if (y === 2025){
         const fcstYmKey = (y+1)*100 + mo;  // → 2026 stesso mese
-        if (monthly[fcstYmKey] && monthly[fcstYmKey].byRt[b.room]){
-          monthly[fcstYmKey].finalLyRn += 1;
+        if (monthly[fcstYmKey]){
+          /* Il TOTALE del mese conta la notte comunque, con le stesse regole
+             dell'OTB: anche le camere fuori inventario ('Other'), e le camere
+             virtuali portano ricavo ma non room-night. Prima il totale stava
+             dentro il controllo su byRt, quindi 'Other' spariva da Final LY e
+             STLY ma restava nell'OTB: su Alfani maggio usciva 82.573 contro
+             86.994 di venduto, e il confronto anno su anno partiva storto. */
+          const _lyRn = b.virtualRoom ? 0 : 1;
+          monthly[fcstYmKey].finalLyRn += _lyRn;
           monthly[fcstYmKey].finalLyRev += b.revPerNight;
           monthly[fcstYmKey].finalLyRevNet += b.revPerNightNet;
-          monthly[fcstYmKey].byRt[b.room].finalLyRn += 1;
-          monthly[fcstYmKey].byRt[b.room].finalLyRev += b.revPerNight;
-          // map LY 2025 stay-night to matching date in fcst year 2026 (+364 days)
-          const fcstStayDate = addDays(cur, 364);
-          const fcstStayYmd = ymd(fcstStayDate);
-          monthly[fcstYmKey].lyByDate[fcstStayYmd] = (monthly[fcstYmKey].lyByDate[fcstStayYmd] || 0) + 1;
-          // STLY: count this LY night only if the booking was acquired by today-364
           if (b.bookYmd <= STLY_YMD){
-            monthly[fcstYmKey].stlyRn += 1;
+            monthly[fcstYmKey].stlyRn += _lyRn;
             monthly[fcstYmKey].stlyRev += b.revPerNight;
             monthly[fcstYmKey].stlyRevNet += b.revPerNightNet;
+          }
+          /* Il dettaglio per tipo di camera e la forma per data restano al
+             modello, che gira solo sui tipi dell'inventario. */
+          const _lyRt = monthly[fcstYmKey].byRt[b.room];
+          if (_lyRt){
+            _lyRt.finalLyRn += 1;
+            _lyRt.finalLyRev += b.revPerNight;
+            const fcstStayDate = addDays(cur, 364);
+            const fcstStayYmd = ymd(fcstStayDate);
+            monthly[fcstYmKey].lyByDate[fcstStayYmd] = (monthly[fcstYmKey].lyByDate[fcstStayYmd] || 0) + 1;
           }
         }
         if (dymd >= APR25_FILL_START && dymd <= APR25_FILL_END){
           const fillTarget = monthly[202704];
-          if (fillTarget && fillTarget.byRt[b.room]){
-            fillTarget.finalLyRn += 1;
+          if (fillTarget){
+            fillTarget.finalLyRn += (b.virtualRoom ? 0 : 1);
             fillTarget.finalLyRev += b.revPerNight;
             fillTarget.finalLyRevNet += b.revPerNightNet;
-            fillTarget.byRt[b.room].finalLyRn += 1;
-            fillTarget.byRt[b.room].finalLyRev += b.revPerNight;
+            const _fRt = fillTarget.byRt[b.room];
+            if (_fRt){
+              _fRt.finalLyRn += 1;
+              _fRt.finalLyRev += b.revPerNight;
+            }
           }
         }
       }
-      if (y === 2026 && mo <= 4){
+      /* Tutto il 2026 alimenta l'anno dopo, non solo gennaio-aprile. Il limite
+         "mo <= 4" risale a quando la previsione si fermava ad aprile 2027:
+         restato li', lasciava maggio-dicembre 2027 senza STLY e senza Final LY,
+         a zero in tabella come se l'anno prima non avessimo venduto niente. */
+      if (y === 2026){
         const isInAprEaster26 = (dymd >= EAST_APR26_START && dymd <= EAST_APR26_END);
         let fcstYmKey;
         if (isInAprEaster26){
@@ -18147,22 +18183,24 @@ function _aggForecastImpl(structKey){
         } else {
           fcstYmKey = (y+1)*100 + mo;
         }
-        if (monthly[fcstYmKey] && monthly[fcstYmKey].byRt[b.room]){
-          monthly[fcstYmKey].finalLyRn += 1;
+        if (monthly[fcstYmKey]){
+          const _lyRn = b.virtualRoom ? 0 : 1;
+          monthly[fcstYmKey].finalLyRn += _lyRn;
           monthly[fcstYmKey].finalLyRev += b.revPerNight;
           monthly[fcstYmKey].finalLyRevNet += b.revPerNightNet;
-          monthly[fcstYmKey].byRt[b.room].finalLyRn += 1;
-          monthly[fcstYmKey].byRt[b.room].finalLyRev += b.revPerNight;
-          // map this LY stay-night to the matching date in the forecast year (today−364 shift)
-          // and accumulate "LY nights per fcst stay-date" → used to spread monthly fcstRn over dates
-          const fcstStayDate = addDays(cur, 364);
-          const fcstStayYmd = ymd(fcstStayDate);
-          monthly[fcstYmKey].lyByDate[fcstStayYmd] = (monthly[fcstYmKey].lyByDate[fcstStayYmd] || 0) + 1;
-          // STLY: count this LY night only if the booking was acquired by today-364
           if (b.bookYmd <= STLY_YMD){
-            monthly[fcstYmKey].stlyRn += 1;
+            monthly[fcstYmKey].stlyRn += _lyRn;
             monthly[fcstYmKey].stlyRev += b.revPerNight;
             monthly[fcstYmKey].stlyRevNet += b.revPerNightNet;
+          }
+          const _lyRt = monthly[fcstYmKey].byRt[b.room];
+          if (_lyRt){
+            _lyRt.finalLyRn += 1;
+            _lyRt.finalLyRev += b.revPerNight;
+            // la forma per data serve a distribuire la previsione sui giorni
+            const fcstStayDate = addDays(cur, 364);
+            const fcstStayYmd = ymd(fcstStayDate);
+            monthly[fcstYmKey].lyByDate[fcstStayYmd] = (monthly[fcstYmKey].lyByDate[fcstStayYmd] || 0) + 1;
           }
         }
       }
@@ -18610,12 +18648,30 @@ function _aggForecastImpl(structKey){
   };
 }
 /* ============ RENDER ============ */
-let FCST_SHOW_PAST_2026 = false;
-let FCST_HIDE_FUTURE_2027 = false;
-/* Maggio-dicembre 2027 sta fuori di default: a quella distanza l'OTB e' quasi
-   vuoto e otto righe a zero schiacciano i mesi su cui si sta lavorando.
-   Acceso, la tabella copre due anni interi. */
-let FCST_SHOW_2027_H2 = false;
+/* PERIODO DELLA TABELLA — una scelta sola, in alto a destra.
+   Prima erano tre caselle da combinare a mente ("+ Jan-Apr 2026", "- Jan-Apr
+   2027", "+ May-Dec 2027"): otto combinazioni per quattro periodi che hanno
+   senso, e l'anno solare - quello che serve per guardare il 2026 o il 2027
+   per intero - non era fra quelli raggiungibili in un gesto.
+   'selling' = i dodici mesi che si stanno vendendo (default)
+   'y1'/'y2' = anno solare, primo e secondo anno coperti dalla previsione
+   'all'     = tutto quello che c'e'. */
+let FCST_RANGE_VIEW = 'selling';
+/* Gli anni non si scrivono a mano: si leggono dai mesi che la previsione ha
+   davvero prodotto, cosi' quando il motore si sposta in avanti la tendina
+   segue da sola invece di restare su 2026/2027. */
+function fcstYearsOf(M){
+  const a = [...new Set(Object.keys(M || {}).map(k => Math.floor(+k / 100)))].sort();
+  return a;
+}
+/* Il periodo "selling" parte dal mese fiscale di avvio e dura 12 mesi. */
+function fcstSellingSpan(){
+  const start = (typeof CFG !== 'undefined' && CFG.fiscal && CFG.fiscal.startYM)
+              ? CFG.fiscal.startYM : 202605;
+  const y = Math.floor(start/100), m = start%100;
+  const endD = new Date(y, m - 1 + 11, 1);
+  return { start, end: endD.getFullYear()*100 + (endD.getMonth()+1) };
+}
 /* Tooltip Overview: Revenue e ADR PRIMA del ritocco commissione, cioe' esattamente
    come l'importo arriva da Beddy.
    Diceva "net of OTA commission", ma non e' vero per tutti i canali: Booking,
@@ -18822,14 +18878,14 @@ function renderForecast(sel){
   const A = aggForecast(sel);
   const M = A.monthly;
   const monthsITLong = ['January','February','March','April','May','June','July','August','September','October','November','December'];
-  const showPast = (typeof FCST_SHOW_PAST_2026 !== 'undefined') ? FCST_SHOW_PAST_2026 : false;
-  const hideFuture = (typeof FCST_HIDE_FUTURE_2027 !== 'undefined') ? FCST_HIDE_FUTURE_2027 : false;
-  const show2027H2 = (typeof FCST_SHOW_2027_H2 !== 'undefined') ? FCST_SHOW_2027_H2 : false;
+  const _anni = fcstYearsOf(M);
+  const _span = fcstSellingSpan();
+  const _vista = (typeof FCST_RANGE_VIEW !== 'undefined') ? FCST_RANGE_VIEW : 'selling';
   function isVisibleMonth(ym){
-    if (ym >= 202601 && ym <= 202604) return showPast;       // gen-apr 2026 → opzionale
-    if (ym >= 202701 && ym <= 202704) return !hideFuture;    // gen-apr 2027 → opzionale (default visibili)
-    if (ym >= 202705 && ym <= 202712) return show2027H2;     // mag-dic 2027 → opzionale (default fuori)
-    return true;  // mag-dic 2026 sempre visibili
+    if (_vista === 'all') return true;
+    if (_vista === 'y1') return _anni.length > 0 && Math.floor(ym/100) === _anni[0];
+    if (_vista === 'y2') return _anni.length > 1 && Math.floor(ym/100) === _anni[1];
+    return ym >= _span.start && ym <= _span.end;              // 'selling'
   }
   let totFcstRn=0, totFcstRev=0, totFLRn=0, totFLRev=0, totOtbRn=0, totOtbRev=0, totDays=0;
   let totStlyRn=0, totStlyRev=0;
@@ -19171,44 +19227,28 @@ function renderForecast(sel){
   const _rtTblEl = document.getElementById('fcst-rt-table');
   if (_rtTblEl) _rtTblEl.innerHTML = '<table class="data">' + rtHead + '<tbody>' + rtBody + '</tbody></table>';
   const subEl = document.getElementById('fcst-monthly-sub');
-  if (subEl){
-    const nMonths = ymOrder.length;
-    let label;
-    if (showPast && !hideFuture)       label = 'Jan 2026 → Apr 2027 (16 months)';
-    else if (!showPast && !hideFuture) label = 'May 2026 → Apr 2027 (12 months)';
-    else if (showPast && hideFuture)   label = 'Jan → Dec 2026 (12 months)';
-    else                                label = 'May → Dec 2026 (8 months)';
-    subEl.textContent = '';
-  }
-  const cbPast = document.getElementById('fcst-show-past-cb');
-  if (cbPast){
-    cbPast.checked = FCST_SHOW_PAST_2026;
-    if (!cbPast._wired){
-      cbPast._wired = true;
-      cbPast.addEventListener('change', function(){
-        FCST_SHOW_PAST_2026 = cbPast.checked;
-        renderForecast(CURRENT_STRUCT);
-      });
+  if (subEl) subEl.textContent = '';
+  /* La tendina del periodo si costruisce dai mesi che la previsione ha davvero
+     prodotto, non da anni scritti a mano. */
+  const selRange = document.getElementById('fcst-range-select');
+  if (selRange){
+    const mName = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+    const et = ym => mName[(ym%100)-1] + ' ' + Math.floor(ym/100);
+    const voci = [['selling', et(_span.start) + ' → ' + et(_span.end) + ' (selling year)']];
+    if (_anni[0]) voci.push(['y1', String(_anni[0])]);
+    if (_anni[1]) voci.push(['y2', String(_anni[1])]);
+    if (_anni.length > 1) voci.push(['all', _anni[0] + ' → ' + _anni[_anni.length-1]]);
+    const atteso = voci.map(v => v[0]).join(',');
+    if (selRange.dataset.voci !== atteso){
+      selRange.dataset.voci = atteso;
+      selRange.innerHTML = voci.map(([v,t]) =>
+        '<option value="' + v + '">' + escapeHtml(t) + '</option>').join('');
     }
-  }
-  const cb2027 = document.getElementById('fcst-show-2027h2-cb');
-  if (cb2027){
-    cb2027.checked = FCST_SHOW_2027_H2;
-    if (!cb2027.dataset.wired){
-      cb2027.dataset.wired = '1';
-      cb2027.addEventListener('change', () => {
-        FCST_SHOW_2027_H2 = cb2027.checked;
-        renderForecast(CURRENT_STRUCT);
-      });
-    }
-  }
-  const cbHide = document.getElementById('fcst-hide-future-cb');
-  if (cbHide){
-    cbHide.checked = FCST_HIDE_FUTURE_2027;
-    if (!cbHide._wired){
-      cbHide._wired = true;
-      cbHide.addEventListener('change', function(){
-        FCST_HIDE_FUTURE_2027 = cbHide.checked;
+    selRange.value = _vista;
+    if (!selRange.dataset.wired){
+      selRange.dataset.wired = '1';
+      selRange.addEventListener('change', function(){
+        FCST_RANGE_VIEW = selRange.value;
         renderForecast(CURRENT_STRUCT);
       });
     }
