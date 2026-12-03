@@ -22,7 +22,7 @@
    "sto guardando il codice nuovo o quello in cache?". Si legge nel pannello
    di sincronizzazione (clic sul chip in alto) alla voce "Code version".
    DA AGGIORNARE a ogni modifica di engine.js. */
-const ENGINE_BUILD = '2026-12-03a · Overview: budget di gruppo = somma dei membri, STLY e Final LY anche sul 2027, e il periodo si sceglie con una tendina';
+const ENGINE_BUILD = '2026-12-03b · budget di gruppo, STLY a libro allora, piano tariffario nel pickup, tendina del periodo';
 const RMES_CLOUD = (function(){
   // Chiavi localStorage da sincronizzare (decisioni + config).
   const SYNC_KEYS = [
@@ -15430,6 +15430,23 @@ function _sellBookingsForNight(r, isStly){
   }
   return out;
 }
+/* PIANO TARIFFARIO nel dettaglio del pickup. Una prenotazione non rimborsabile
+   e una flessibile valgono diversamente: la prima e' incassata, la seconda puo'
+   ancora cadere. Guardando il pickup serve saperlo subito, senza aprire il PMS.
+   Il nome del piano per esteso e' lungo e cambia col canale ("BEST RATE NOT
+   REFUNDABLE", "Tariffa Non Rimborsabile con Colazione inclusa"...): in colonna
+   sta l'etichetta corta, e il nome vero nel tooltip. */
+function _pkRateBadge(b){
+  const nome = String((b && b.tariffa) || '').trim();
+  const nr = !!(b && b.isNonRefundable);
+  const col = nr ? '#2c5c3c' : '#8a6d3b';
+  const bg  = nr ? 'rgba(44,92,60,.10)' : 'rgba(138,109,59,.10)';
+  const txt = nr ? 'NON-REF' : 'FLEX';
+  return '<span title="' + escapeHtml(nome || 'no rate plan recorded') + '" '
+       + 'style="display:inline-block;padding:1px 6px;border-radius:4px;font-size:10px;'
+       + 'font-weight:700;letter-spacing:.03em;color:' + col + ';background:' + bg + '">'
+       + txt + '</span>';
+}
 /* Drill "netto": la cella Var RN mostra nuove − cancellate, quindi il dettaglio
    deve mostrare ENTRAMBE le liste, una sotto l'altra, col netto in fondo. */
 function _openSellPickupNetDrill(r, isStly){
@@ -15449,16 +15466,17 @@ function _openSellPickupNetDrill(r, isStly){
   const tbl = (title, rows, isCxl) => {
     let t = `<div style="font-size:12px;font-weight:700;color:${isCxl?'#a83b3b':'#2c5c3c'};margin:0 0 6px 0;text-transform:uppercase;letter-spacing:.05em">${title} · ${rows.length} RN</div>`;
     t += `<table style="margin-bottom:18px"><thead><tr>`
-       + `<th>${isCxl?'Cancelled on':'Booked on'}</th><th>Property</th><th>Room</th><th>Arrival</th><th>Nights</th><th>Source</th><th>Channel</th><th>Guest</th><th class="num">Rev/night</th>`
+       + `<th>${isCxl?'Cancelled on':'Booked on'}</th><th>Property</th><th>Room</th><th>Rate</th><th>Arrival</th><th>Nights</th><th>Source</th><th>Channel</th><th>Guest</th><th class="num">Rev/night</th>`
        + `</tr></thead><tbody>`;
     for (const b of rows){
       const dateShown = (isCxl && b.cancelYmd) ? ymdToDate(b.cancelYmd) : b.dBook;
       const arrivo = isStly ? addDays(b.dIn, 364) : b.dIn;
       t += `<tr><td class="num">${fmtDateIT(dateShown)}</td><td>${escapeHtml(b.struct)}</td><td>${escapeHtml(b.room)}</td>`
+         + `<td>${_pkRateBadge(b)}</td>`
          + `<td class="num">${fmtDateIT(arrivo)}</td><td class="num">${b.notti}</td><td>${escapeHtml(b.prov)}</td>`
          + `<td>${escapeHtml(b.canale)}</td><td>${escapeHtml(b.guest||'—')}</td><td class="num">${fmtEUR(b.revPerNight)}</td></tr>`;
     }
-    if (!rows.length) t += `<tr><td colspan="9" style="text-align:center;color:var(--ink-3);padding:20px">None</td></tr>`;
+    if (!rows.length) t += `<tr><td colspan="10" style="text-align:center;color:var(--ink-3);padding:20px">None</td></tr>`;
     t += `</tbody></table>`;
     return t;
   };
@@ -15554,7 +15572,7 @@ function openSellPickupDrill(rowIdx, kind){
   } else {
     html = `<table>
     <thead><tr>
-      <th>${dateColLbl}</th><th>Property</th><th>Room</th><th>Arrival</th><th>Nights</th><th>Source</th><th>Channel</th><th>Guest</th><th class="num">Rev/night</th>
+      <th>${dateColLbl}</th><th>Property</th><th>Room</th><th>Rate</th><th>Arrival</th><th>Nights</th><th>Source</th><th>Channel</th><th>Guest</th><th class="num">Rev/night</th>
     </tr></thead><tbody>`;
     for (const b of rows){
       const dateShown = ((kind === 'cancel' || kind === 'cancelStly') && b.cancelYmd) ? ymdToDate(b.cancelYmd) : b.dBook;
@@ -15563,6 +15581,7 @@ function openSellPickupDrill(rowIdx, kind){
         <td class="num">${fmtDateIT(dateShown)}</td>
         <td>${escapeHtml(b.struct)}</td>
         <td>${escapeHtml(b.room)}</td>
+        <td>${_pkRateBadge(b)}</td>
         <td class="num">${fmtDateIT(arrivoShown)}</td>
         <td class="num">${b.notti}</td>
         <td>${escapeHtml(b.prov)}</td>
@@ -15571,7 +15590,7 @@ function openSellPickupDrill(rowIdx, kind){
         <td class="num">${fmtEUR(b.revPerNight)}</td>
       </tr>`;
     }
-    if (!rows.length) html += `<tr><td colspan="9" style="text-align:center;color:var(--ink-3);padding:30px">No data for this night</td></tr>`;
+    if (!rows.length) html += `<tr><td colspan="10" style="text-align:center;color:var(--ink-3);padding:30px">No data for this night</td></tr>`;
     html += '</tbody>';
   }
   document.getElementById('modal-body').innerHTML = html;
@@ -18080,6 +18099,9 @@ function _aggForecastImpl(structKey){
       actualPastRn: 0, actualPastRev: 0,
       finalLyRn: 0, finalLyRev: 0,
       stlyRn: 0, stlyRev: 0,                  // STLY: booking pace at -364d (only bookings acquired by today-364)
+      /* la parte di STLY che allora era a libro e poi e' stata cancellata:
+         serve al tooltip, per dire quanto del confronto era gia' a rischio */
+      stlyCxlRn: 0, stlyCxlRev: 0,
       otbRevNet: 0, actualPastRevNet: 0, finalLyRevNet: 0, stlyRevNet: 0,   // valori PRE gross-up (per tooltip Overview)
       pickupCurRev: 0, pickupCurRn: 0,
       pickupStlyRev: 0, pickupStlyRn: 0,
@@ -18258,6 +18280,55 @@ function _aggForecastImpl(structKey){
         }
         cur2 = addDays(cur2, 1);
       }
+    }
+  }
+  /* ---------------------------------------------------------------------
+     STLY = QUELLO CHE ERA A LIBRO ALLORA, non quello che e' sopravvissuto.
+     Il confronto era storto: l'OTB di oggi e' lordo - una parte si cancellera'
+     ancora - mentre lo STLY contava solo le prenotazioni oggi confermate, cioe'
+     gia' al netto di un anno di cancellazioni. Si confrontava un numero che
+     deve ancora scendere con uno che e' gia' sceso.
+     Qui si rimettono dentro le prenotazioni che a quella data erano vive, e che
+     sono cadute dopo. La condizione ha tre pezzi, e il terzo serve:
+       - prenotata entro la data di confronto;
+       - cancellata DOPO quella data (prima, allora non c'era gia' piu');
+       - cancellata ENTRO la notte di soggiorno. Senza quest'ultimo, le
+         correzioni a posteriori del PMS rientravano come se fossero state
+         prenotazioni vive: sei soggiorni di gennaio 2025 su Firenze Suite
+         risultano "cancellati" il 30/06/2026, data di una pulizia in blocco.
+         Una cancellazione arrivata dopo il soggiorno e' un no-show o una
+         correzione, non una camera che era venduta e si e' liberata.
+     Passaggio separato apposta: il giro principale salta le cancellate alla
+     prima riga, e cambiarlo li' avrebbe toccato OTB, Final LY e pickup. */
+  for (let _ci=0; _ci<_aggFcstList.length; _ci++){
+    const b = _aggFcstList[_ci];
+    if (!b.cancelled) continue;                       // le vive le ha gia' contate il giro sopra
+    if (!_aggFcstUseIndex && !keys.has(b.struct)) continue;
+    if (b.bookYmd > ymdToday) continue;
+    if (b.bookYmd > STLY_YMD) continue;               // allora non era ancora stata fatta
+    if (!(b.cancelYmd > STLY_YMD)) continue;          // allora era gia' caduta
+    if (b.room !== 'Other' && !rtSet.has(b.room)) continue;
+    const _rn = b.virtualRoom ? 0 : 1;
+    let cur = startOfDay(b.dIn);
+    const end = startOfDay(b.dOut);
+    while (cur < end){
+      const y = cur.getFullYear(), mo = cur.getMonth() + 1;
+      const nightYmd = ymdNum(y, mo, cur.getDate());
+      /* cancellata entro la notte: era una camera davvero liberata */
+      if (b.cancelYmd <= nightYmd && (y === 2025 || y === 2026)){
+        /* stessa destinazione del giro sulle confermate, Pasqua compresa:
+           i primi cinque giorni di aprile 2026 si confrontano con marzo 2027 */
+        const _east26 = (y === 2026 && nightYmd >= EAST_APR26_START && nightYmd <= EAST_APR26_END);
+        const fcstYmKey = _east26 ? 202703 : (y+1)*100 + mo;
+        if (monthly[fcstYmKey]){
+          monthly[fcstYmKey].stlyRn += _rn;
+          monthly[fcstYmKey].stlyRev += b.revPerNight;
+          monthly[fcstYmKey].stlyRevNet += b.revPerNightNet;
+          monthly[fcstYmKey].stlyCxlRn += _rn;
+          monthly[fcstYmKey].stlyCxlRev += b.revPerNight;
+        }
+      }
+      cur = addDays(cur, 1);
     }
   }
   const shareCapped = Math.max(0.70, Math.min(1.30, floorShare.share));
@@ -19009,10 +19080,22 @@ function renderForecast(sel){
         const stlyCap = A.totRooms * m.days;
         const stlyOcc = stlyCap > 0 ? (m.stlyRn || 0) / stlyCap : 0;
         const stlyAdr = (m.stlyRn || 0) > 0 ? (m.stlyRev / m.stlyRn) : 0;
+        /* Quanto di quello STLY era gia' a rischio: prenotazioni che a quella
+           data erano a libro e sono cadute dopo. E' il metro giusto per l'OTB
+           di oggi, che a sua volta deve ancora perdere qualcosa. */
+        const _cxlRev = m.stlyCxlRev || 0, _cxlRn = m.stlyCxlRn || 0;
+        const _cxlNota = _cxlRev > 0
+          ? '\n\nOf this, ' + fmtEUR(_cxlRev) + ' (' + _cxlRn + ' RN, '
+            + Math.round(_cxlRev / (m.stlyRev||1) * 100) + '%) was on the books then and'
+            + '\nwas cancelled later. STLY counts what was booked at that point, not what'
+            + '\nsurvived, so it compares like for like with the current OTB, which has'
+            + '\nits own cancellations still to come.'
+          : '';
+        const _stlyTip = _ovNetTip(m.stlyRevNet, m.stlyRn) + _cxlNota;
         return `
-          <td class="cell-mono cell-flat" style="background:rgba(142,95,168,.03)" title="STLY OCC: ${m.stlyRn||0} RN of ${stlyCap} available">${fmtPct(stlyOcc,1)}</td>
-          <td class="cell-mono cell-flat" style="background:rgba(142,95,168,.03);cursor:help" title="${_ovNetTip(m.stlyRevNet, m.stlyRn)}">${m.stlyRn>0 ? fmtEUR(stlyAdr) : '—'}</td>
-          <td class="cell-mono cell-flat" style="background:rgba(142,95,168,.03);cursor:help" title="${_ovNetTip(m.stlyRevNet, m.stlyRn)}">${fmtEUR(m.stlyRev || 0)}</td>`;
+          <td class="cell-mono cell-flat" style="background:rgba(142,95,168,.03);cursor:help" title="${escapeHtml('STLY OCC: ' + (m.stlyRn||0) + ' RN of ' + stlyCap + ' available' + _cxlNota)}">${fmtPct(stlyOcc,1)}</td>
+          <td class="cell-mono cell-flat" style="background:rgba(142,95,168,.03);cursor:help" title="${escapeHtml(_stlyTip)}">${m.stlyRn>0 ? fmtEUR(stlyAdr) : '—'}</td>
+          <td class="cell-mono cell-flat" style="background:rgba(142,95,168,.03);cursor:help" title="${escapeHtml(_stlyTip)}">${fmtEUR(m.stlyRev || 0)}</td>`;
       })()}
       <td class="cell-mono cell-flat" style="background:rgba(142,95,168,.04)">${fmtPct(m.finalLyOcc,1)}</td>
       <td class="cell-mono cell-flat" style="background:rgba(142,95,168,.04);cursor:help" title="${_ovNetTip(m.finalLyRevNet, m.finalLyRn)}">${fmtEUR(m.finalLyAdr)}</td>
