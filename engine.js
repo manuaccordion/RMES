@@ -22,7 +22,7 @@
    "sto guardando il codice nuovo o quello in cache?". Si legge nel pannello
    di sincronizzazione (clic sul chip in alto) alla voce "Code version".
    DA AGGIORNARE a ogni modifica di engine.js. */
-const ENGINE_BUILD = '2026-12-03b · budget di gruppo, STLY a libro allora, piano tariffario nel pickup, tendina del periodo';
+const ENGINE_BUILD = '2026-12-07a · il chip in header dice fin dove arrivano i dati, non che giorno e oggi';
 const RMES_CLOUD = (function(){
   // Chiavi localStorage da sincronizzare (decisioni + config).
   const SYNC_KEYS = [
@@ -1705,6 +1705,8 @@ function loadData(csvText){
   const all = applicaCorrezioni2025(parseCSV(csvText));
   RAW = [];
   BOOKINGS = [];
+  /* la data "fin dove arrivano i dati" si ricalcola sul nuovo contenuto */
+  if (typeof _DATA_LAST_YMD !== 'undefined') _DATA_LAST_YMD = null;
   // === Cache pre-loop: evito 26k+ chiamate ripetute a fp_getChannelMarkups() / structRoomsFor() ===
   // Markup PER STRUTTURA, precaricati una volta sola (evita 26k+ letture da storage).
   const _markupsByStruct = {};
@@ -22172,13 +22174,61 @@ function niceCeil(v){
 /* ============================================================
    INIT & EVENT WIRING
    ============================================================ */
+/* FIN DOVE ARRIVANO I DATI.
+   Il chip in alto scriveva "OTB as of <oggi>" prendendo la data dal browser:
+   lo scriveva uguale anche con un data.js fermo a settimane prima, quindi non
+   diceva niente sulla freschezza. E' costato una mattina di indagine su un
+   pickup a zero che era semplicemente un dato non ancora rigenerato.
+   data.js non porta una data di generazione, ma la si ricava: l'ultima attivita'
+   registrata, cioe' la piu' recente fra prenotazioni e cancellazioni. E' un
+   limite inferiore - se per due giorni non si muove niente resta indietro di
+   due giorni - e per questo il chip lo dichiara invece di spacciarlo per
+   "aggiornato a oggi". */
+let _DATA_LAST_YMD = null;
+function dataLastActivityYmd(){
+  if (_DATA_LAST_YMD != null) return _DATA_LAST_YMD;
+  let max = 0;
+  const B = (typeof BOOKINGS !== 'undefined') ? BOOKINGS : [];
+  for (const b of B){
+    if (b.bookYmd > max) max = b.bookYmd;
+    if (b.cancelYmd > max) max = b.cancelYmd;
+  }
+  _DATA_LAST_YMD = max || null;
+  return _DATA_LAST_YMD;
+}
+/* quanti giorni separano l'ultima attivita' da oggi */
+function dataAgeDays(){
+  const last = dataLastActivityYmd();
+  if (!last) return null;
+  const d = ymdToDate(last), t = new Date(TODAY); t.setHours(0,0,0,0);
+  return Math.round((t - d) / 86400000);
+}
 function updateChips(){
   document.getElementById('chip-struct-name').textContent = structLabel(CURRENT_STRUCT);
   const chip = document.getElementById('chip-struct');
   chip.classList.remove('struct-fs','struct-c16','struct-both');
   chip.classList.add(CURRENT_STRUCT==='firenze'?'struct-fs':CURRENT_STRUCT==='condotta'?'struct-c16':'struct-both');
   const _safeSet = (id, txt) => { const el = document.getElementById(id); if (el) el.textContent = txt; };
-  _safeSet('chip-today', fmtDateIT(TODAY));
+  /* Il chip porta la data dei DATI, non quella del browser, e quando sono
+     indietro lo dice in faccia invece di lasciarlo intuire. */
+  (() => {
+    const el = document.getElementById('chip-today');
+    const chip = document.getElementById('chip-date');
+    if (!el) return;
+    const last = dataLastActivityYmd(), eta = dataAgeDays();
+    el.textContent = last ? fmtDateIT(ymdToDate(last)) : fmtDateIT(TODAY);
+    if (!chip) return;
+    const vecchio = (eta != null && eta >= 2);
+    chip.style.color = vecchio ? '#8a4b2a' : '';
+    chip.style.background = vecchio ? 'rgba(195,110,59,.13)' : '';
+    chip.title = last
+      ? 'Latest booking or cancellation in the data: ' + fmtDateIT(ymdToDate(last))
+        + '\nToday is ' + fmtDateIT(TODAY) + '.'
+        + (vecchio
+            ? '\n\nThe data is ' + eta + ' days behind, so anything booked since then is\nmissing — pickup included. Regenerate data.js to catch up.'
+            : '\n\nIf nothing was booked or cancelled for a day or two this date lags\nbehind on its own: it marks the last activity, not the last refresh.')
+      : '';
+  })();
   _safeSet('chip-user-name', getUserProfile() || 'set name');
   _safeSet('foot-today', fmtDateIT(TODAY));
   _safeSet('topbar-sub', `${structLabel(CURRENT_STRUCT)} · OTB as of ${fmtDateIT(TODAY)} · STLY ${fmtDateIT(STLY)}`);
