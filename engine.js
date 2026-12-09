@@ -22,7 +22,7 @@
    "sto guardando il codice nuovo o quello in cache?". Si legge nel pannello
    di sincronizzazione (clic sul chip in alto) alla voce "Code version".
    DA AGGIORNARE a ogni modifica di engine.js. */
-const ENGINE_BUILD = '2026-12-07a · il chip in header dice fin dove arrivano i dati, non che giorno e oggi';
+const ENGINE_BUILD = '2026-12-09a · il pickup conta la finestra dichiarata: numero e dettaglio coincidono, e la cella si apre';
 const RMES_CLOUD = (function(){
   // Chiavi localStorage da sincronizzare (decisioni + config).
   const SYNC_KEYS = [
@@ -5418,6 +5418,10 @@ function aggSellStrategy(sel, startYmdNum, rangeDays, pickupDaysAgo){
   const bucketsCur  = {}; // confermate, OTB attuale
   const bucketsCurByRT = {}; // {ymd: {rt: rn_venduti}} — per disponibilità per RT
   const bucketsCurByRTRev = {}; // {ymd: {rt: rev_venduto}} — per ADR per RT
+  /* nuove prenotazioni DENTRO la finestra di pickup: e' il conteggio che va in
+     colonna, e per costruzione contiene esattamente le righe del dettaglio */
+  const bucketsPkNew = {};
+  const bucketsPkNewStly = {};
   const bucketsSnap = {}; // confermate alla snapshot
   const bucketsStly = {}; // STLY (-364), filtrato per bookYmd <= stlyTodayYmd
   const bucketsStlyByRT = {}; // {ymd: {rt: rn}} STLY per RT
@@ -5426,6 +5430,7 @@ function aggSellStrategy(sel, startYmdNum, rangeDays, pickupDaysAgo){
   const bucketsFinalLy = {}; // FINAL LY (-364): tutte le prenotazioni 2025 senza filtro pari-data
   const bucketsFinalLyOta = {}; // FINAL LY: RN su canali OTA (per calcolo Markup OTA)
   const bucketsCancel = {}; // ymd -> {rev, rn} cancellate avvenute nel pickup window
+  const bucketsCancelStly = {}; // idem per la finestra STLY
   const pkRowsByDay = {};   // pickup confermate (lordo) — cur
   const pkRowsStlyByDay = {}; // pickup STLY confermate — bookYmd nel pickup window STLY, stay shiftato +364
   const cancelRowsByDay = {}; // cancellate del pickup window cur
@@ -5463,6 +5468,15 @@ function aggSellStrategy(sel, startYmdNum, rangeDays, pickupDaysAgo){
       if (isPickup){
         if (!pkRowsByDay[k]) pkRowsByDay[k] = [];
         pkRowsByDay[k].push(b);
+        /* Il NUMERO in colonna si conta qui, sulla stessa finestra del
+           dettaglio. Prima usciva da c.rn - s.rn, cioe' "dalla snapshot a
+           ORA": con Pickup 1d la finestra e' solo ieri, ma quella differenza
+           tirava dentro anche le prenotazioni di OGGI. Risultato doppio: la
+           cella diceva +1 contro una convenzione che esclude oggi, e il
+           dettaglio non aveva righe da mostrare, quindi non era cliccabile. */
+        if (!bucketsPkNew[k]) bucketsPkNew[k] = {rev:0, rn:0};
+        bucketsPkNew[k].rev += b.revPerNight;
+        bucketsPkNew[k].rn  += 1;
       }
       cur = addDays(cur, 1);
     }
@@ -5486,6 +5500,11 @@ function aggSellStrategy(sel, startYmdNum, rangeDays, pickupDaysAgo){
         if (isPickupStly){
           if (!pkRowsStlyByDay[k]) pkRowsStlyByDay[k] = [];
           pkRowsStlyByDay[k].push(b);
+          /* stesso ragionamento del pickup corrente: il numero si conta sulla
+             finestra, non sulla differenza fra due fotografie */
+          if (!bucketsPkNewStly[k]) bucketsPkNewStly[k] = {rev:0, rn:0};
+          bucketsPkNewStly[k].rev += b.revPerNight;
+          bucketsPkNewStly[k].rn  += 1;
         }
         cs = addDays(cs, 1);
       }
@@ -5559,6 +5578,12 @@ function aggSellStrategy(sel, startYmdNum, rangeDays, pickupDaysAgo){
         const k = ymd(cs);
         if (!cancelRowsStlyByDay[k]) cancelRowsStlyByDay[k] = [];
         cancelRowsStlyByDay[k].push(b);
+        /* finora le cancellate STLY avevano solo l'elenco, non il conteggio:
+           il netto STLY usciva da una differenza fra fotografie, con lo stesso
+           scarto di un giorno del pickup corrente */
+        if (!bucketsCancelStly[k]) bucketsCancelStly[k] = {rev:0, rn:0};
+        bucketsCancelStly[k].rev += b.revPerNight;
+        bucketsCancelStly[k].rn  += 1;
         cs = addDays(cs, 1);
       }
     }
@@ -5574,12 +5599,18 @@ function aggSellStrategy(sel, startYmdNum, rangeDays, pickupDaysAgo){
     const tSnap = bucketsSnapStly[k] || {rev:0, rn:0};
     const fly = bucketsFinalLy[k] || {rev:0, rn:0};
     const x = bucketsCancel[k] || {rev:0, rn:0};
-    const pkRn  = c.rn  - s.rn;
-    const pkRev = c.rev - s.rev;
-    const pkRnStly  = t.rn  - tSnap.rn;
-    const pkRevStly = t.rev - tSnap.rev;
-    const pkRnLordo  = pkRn + x.rn;
-    const pkRevLordo = pkRev + x.rev;
+    const xStly = bucketsCancelStly[k] || {rev:0, rn:0};
+    /* NETTO = nuove della finestra meno cancellate della finestra. Entrambe
+       contate sulla finestra, cosi' il numero e il dettaglio non possono piu'
+       raccontare cose diverse. */
+    const pn  = bucketsPkNew[k]     || {rev:0, rn:0};
+    const pnS = bucketsPkNewStly[k] || {rev:0, rn:0};
+    const pkRnLordo  = pn.rn;
+    const pkRevLordo = pn.rev;
+    const pkRn  = pn.rn  - x.rn;
+    const pkRev = pn.rev - x.rev;
+    const pkRnStly  = pnS.rn  - xStly.rn;
+    const pkRevStly = pnS.rev - xStly.rev;
     const pkAdr = pkRn>0 ? pkRev/pkRn : (pkRn<0 ? pkRev/pkRn : NaN);
     const pkAdrStly = pkRnStly>0 ? pkRevStly/pkRnStly : (pkRnStly<0 ? pkRevStly/pkRnStly : NaN);
     cum.cur.rev  += c.rev; cum.cur.rn  += c.rn;
