@@ -1809,7 +1809,7 @@ table.data.sell-table .sell-drill{
         <h4>Forecast vs Final LY · Monthly revenue</h4>
         <div class="chart-sub">€ per month — side-by-side bars</div>
         <div id="fcst-chart-rev"></div>
-        <div class="chart-legend"><span class="lg"><span class="swatch" style="background:#c4823b"></span>Forecast</span><span class="lg"><span class="swatch" style="background:#8e5fa8"></span>Final LY 2025</span></div>
+        <div class="chart-legend"><span class="lg"><span class="swatch" style="background:#c4823b"></span>Forecast</span><span class="lg"><span class="swatch" style="background:#8e5fa8"></span>Final LY</span></div>
       </div>
       <div class="chart-card">
         <h4>Monthly forecast OCC%</h4>
@@ -2675,7 +2675,7 @@ table.data.sell-table .sell-drill{
         </div>
         <details style="margin:4px 18px 10px 18px"><summary style="cursor:pointer;font-size:12.5px;color:#7a4f1c;font-weight:600;padding:4px 0">Full detail — open only if you need it</summary>
 
-        <p><b>Top KPIs</b>: YTD + Forecast Revenue, Final LY 2025 reference, Δ vs Final LY, OTB already acquired.</p>
+        <p><b>Top KPIs</b>: YTD + Forecast Revenue, Final LY reference, Δ vs Final LY, OTB already acquired. The header carries the year it refers to (<i>Final LY 2026</i> when the period is 2027) and drops it when the period straddles two years, since there would be no single last year to name.</p>
 
         <h4 style="margin:14px 0 6px 0;color:#5a3a14">When a room is not in the inventory</h4>
         <p style="margin:0 0 8px 0">The forecast model works <b>room type by room type</b>, while OTB counts every night. When the PMS sends a room name the inventory does not know &mdash; a name changed, a new room &mdash; the booking is not thrown away: it goes into a bucket called <b>Other</b>. Its revenue still counts in the month totals, but it has no room type, so the forecast model never sees it.</p>
@@ -2775,7 +2775,8 @@ table.data.sell-table .sell-drill{
         <ul style="margin:6px 0 6px 18px">
           <li><b>Current OTB</b> — RN, OCC, ADR, Revenue already on the books for that month.</li>
           <li><b>STLY (−364d)</b> — what was on the books exactly 364 days ago for the same stay-month. Used to read the pace. It counts <b>what was booked at that point, including rooms that were cancelled afterwards</b> — because today's OTB is gross too, with its own cancellations still to come. Counting only the bookings that survived would compare a figure that still has to fall against one that has already fallen, and this year would always look slightly better than it is. The tooltip says how much of the STLY was later cancelled. A cancellation recorded <i>after</i> the stay is a no-show or a records fix, not a room that came back on sale, so it does not count.</li>
-          <li><b>Final LY 2025</b> — actual close last year (reference baseline for the forecast).</li>
+          <li><b>Final LY</b> — actual close last year (reference baseline for the forecast). The header names the year, so with the period set to 2027 it reads <i>Final LY 2026</i>.</li>
+          <li><b>Holy Week, and why these three columns are never moved</b> — Easter 2026 fell on 5 April, Easter 2027 falls on 28 March. To forecast March 2027 the model therefore learns from March 2026 <b>plus 1–5 April 2026</b>, where Holy Week actually was, and for April 2027 it replaces those five days with 1–5 April 2025, an ordinary period. That shift lives <b>inside the forecast only</b>: it moves the ADR of last year and the shape of the days, nothing else. <b>Current OTB, STLY and Final LY always show the real calendar month</b> — the night of 2 April 2026 is counted in April, never in March. The 🐣 beside March and April 2027 marks the months whose forecast is Easter-corrected, and its tooltip spells out both halves.</li>
           <li><b>YTD + Forecast (live)</b> — <b>past months</b> = actuals; <b>current month</b> = actuals up to yesterday + forecast for the rest; <b>future months</b> = forecast only.</li>
           <li><b>Budget</b> — budget OCC / ADR / Revenue from the budget files.</li>
           <li><b>Achievement · vs Budget</b> — Revenue OTB ÷ Revenue Budget for that month. ≥95% green, 70–95% neutral, &lt;70% red. Months with no budget loaded show “—”. The header says <i>Achievement</i> once, with <i>vs Budget</i> as the sub-label.</li>

@@ -22,7 +22,7 @@
    "sto guardando il codice nuovo o quello in cache?". Si legge nel pannello
    di sincronizzazione (clic sul chip in alto) alla voce "Code version".
    DA AGGIORNARE a ogni modifica di engine.js. */
-const ENGINE_BUILD = '2026-12-10e · Sell Strategy: sotto il suggerito compare il prezzo da caricare oggi';
+const ENGINE_BUILD = '2026-12-10f · Overview: intestazione Final LY dinamica, Pasqua solo sulla previsione';
 const RMES_CLOUD = (function(){
   // Chiavi localStorage da sincronizzare (decisioni + config).
   const SYNC_KEYS = [
@@ -18760,12 +18760,14 @@ function _aggForecastImpl(structKey){
             monthly[fcstYmKey].lyByDate[fcstStayYmd] = (monthly[fcstYmKey].lyByDate[fcstStayYmd] || 0) + 1;
           }
         }
+        /* Il buco lasciato dalla settimana santa va riempito solo nel modello.
+           Aprile 2027 ha ceduto a marzo i primi cinque giorni di aprile 2026
+           per il calcolo, quindi il suo ADR dell'anno prima prende quei giorni
+           dal 2025. Le colonne mostrate NON si toccano: il loro Final LY ha
+           gia' l'aprile 2026 vero, e sommarci anche il 2025 lo gonfiava. */
         if (dymd >= APR25_FILL_START && dymd <= APR25_FILL_END){
           const fillTarget = monthly[202704];
           if (fillTarget){
-            fillTarget.finalLyRn += (b.virtualRoom ? 0 : 1);
-            fillTarget.finalLyRev += b.revPerNight;
-            fillTarget.finalLyRevNet += b.revPerNightNet;
             const _fRt = fillTarget.byRt[b.room];
             if (_fRt){
               _fRt.finalLyRn += 1;
@@ -18779,23 +18781,30 @@ function _aggForecastImpl(structKey){
          restato li', lasciava maggio-dicembre 2027 senza STLY e senza Final LY,
          a zero in tabella come se l'anno prima non avessimo venduto niente. */
       if (y === 2026){
+        /* Due destinazioni diverse per la stessa notte.
+           Le colonne che si leggono in tabella (Final LY, STLY) devono dire
+           quanto e' stato venduto in quel mese di calendario: la notte del
+           2 aprile 2026 resta in aprile 2027, non si sposta.
+           Lo spostamento della settimana santa (1-5 aprile 2026 -> marzo 2027)
+           serve solo a chi calcola: il dettaglio per tipo di camera da' l'ADR
+           dell'anno prima e lyByDate da' la forma dei giorni. Prima valeva per
+           tutti e due e marzo 2027 mostrava cinque giorni di aprile come suoi,
+           mentre aprile li aveva persi. */
+        const realYmKey = (y+1)*100 + mo;
         const isInAprEaster26 = (dymd >= EAST_APR26_START && dymd <= EAST_APR26_END);
-        let fcstYmKey;
-        if (isInAprEaster26){
-          fcstYmKey = 202703;
-        } else {
-          fcstYmKey = (y+1)*100 + mo;
+        const fcstYmKey = isInAprEaster26 ? 202703 : realYmKey;
+        if (monthly[realYmKey]){
+          const _lyRn = b.virtualRoom ? 0 : 1;
+          monthly[realYmKey].finalLyRn += _lyRn;
+          monthly[realYmKey].finalLyRev += b.revPerNight;
+          monthly[realYmKey].finalLyRevNet += b.revPerNightNet;
+          if (b.bookYmd <= STLY_YMD){
+            monthly[realYmKey].stlyRn += _lyRn;
+            monthly[realYmKey].stlyRev += b.revPerNight;
+            monthly[realYmKey].stlyRevNet += b.revPerNightNet;
+          }
         }
         if (monthly[fcstYmKey]){
-          const _lyRn = b.virtualRoom ? 0 : 1;
-          monthly[fcstYmKey].finalLyRn += _lyRn;
-          monthly[fcstYmKey].finalLyRev += b.revPerNight;
-          monthly[fcstYmKey].finalLyRevNet += b.revPerNightNet;
-          if (b.bookYmd <= STLY_YMD){
-            monthly[fcstYmKey].stlyRn += _lyRn;
-            monthly[fcstYmKey].stlyRev += b.revPerNight;
-            monthly[fcstYmKey].stlyRevNet += b.revPerNightNet;
-          }
           const _lyRt = monthly[fcstYmKey].byRt[b.room];
           if (_lyRt){
             _lyRt.finalLyRn += 1;
@@ -18897,16 +18906,16 @@ function _aggForecastImpl(structKey){
       const nightYmd = ymdNum(y, mo, cur.getDate());
       /* cancellata entro la notte: era una camera davvero liberata */
       if (b.cancelYmd <= nightYmd && (y === 2025 || y === 2026)){
-        /* stessa destinazione del giro sulle confermate, Pasqua compresa:
-           i primi cinque giorni di aprile 2026 si confrontano con marzo 2027 */
-        const _east26 = (y === 2026 && nightYmd >= EAST_APR26_START && nightYmd <= EAST_APR26_END);
-        const fcstYmKey = _east26 ? 202703 : (y+1)*100 + mo;
-        if (monthly[fcstYmKey]){
-          monthly[fcstYmKey].stlyRn += _rn;
-          monthly[fcstYmKey].stlyRev += b.revPerNight;
-          monthly[fcstYmKey].stlyRevNet += b.revPerNightNet;
-          monthly[fcstYmKey].stlyCxlRn += _rn;
-          monthly[fcstYmKey].stlyCxlRev += b.revPerNight;
+        /* Qui si scrive solo STLY, che e' una colonna mostrata: va nel mese
+           di calendario vero. Lo spostamento della settimana santa riguarda
+           il modello, non il confronto con l'anno scorso. */
+        const realYmKey = (y+1)*100 + mo;
+        if (monthly[realYmKey]){
+          monthly[realYmKey].stlyRn += _rn;
+          monthly[realYmKey].stlyRev += b.revPerNight;
+          monthly[realYmKey].stlyRevNet += b.revPerNightNet;
+          monthly[realYmKey].stlyCxlRn += _rn;
+          monthly[realYmKey].stlyCxlRev += b.revPerNight;
         }
       }
       cur = addDays(cur, 1);
@@ -19546,6 +19555,19 @@ function renderForecast(sel){
   let totOtbRevNet=0, totStlyRevNet=0, totFLRevNet=0;
   const ymOrderAll = Object.keys(M).map(x=>+x).sort((a,b)=>a-b);
   const ymOrder = ymOrderAll.filter(isVisibleMonth);
+  /* "Final LY" e' sempre lo STESSO MESE dell'anno prima, quindi l'anno dipende
+     da cosa si sta guardando: sul 2027 e' il 2026, non il 2025 come diceva
+     l'intestazione, che era scritta fissa. Su un intervallo a cavallo d'anno
+     (maggio 2026 → aprile 2027) un anno solo sarebbe comunque sbagliato per
+     meta' tabella: li' si scrive "Final LY" e basta, col tooltip che spiega. */
+  const _lyHdr = (() => {
+    const anni = [...new Set(ymOrder.map(y => Math.floor(y/100)))];
+    if (anni.length === 1) return { txt: 'Final LY ' + (anni[0]-1),
+      tip: 'How the same month of ' + (anni[0]-1) + ' actually closed.' };
+    return { txt: 'Final LY',
+      tip: 'How the same month of the year before actually closed — ' +
+           anni.map(a => a + ' is compared with ' + (a-1)).join(', ') + '.' };
+  })();
   for (const ym of ymOrder){
     const m = M[ym];
     totFcstRn += m.fcstRn; totFcstRev += m.fcstRev;
@@ -19599,7 +19621,7 @@ function renderForecast(sel){
       <div class="kpi-sub mono">${(((totFcstRev + _ovClean) / _kpiBudgetRev - 1) * 100 >= 0 ? '+' : '') + (((totFcstRev + _ovClean) / _kpiBudgetRev - 1) * 100).toFixed(1)}% &middot; budget ${fmtEUR(_kpiBudgetRev)}</div>
     </div>` : ''}
     <div class="kpi" style="border-left:3px solid #8e5fa8">
-      <div class="kpi-label">Final LY 2025 (reference)</div>
+      <div class="kpi-label" style="cursor:help" title="${escapeHtml(_lyHdr.tip)}">${_lyHdr.txt} (reference)</div>
       <div class="kpi-value">${fmtEUR(totFLRev)}</div>
       <div class="kpi-sub mono">${totFLRn} RN · OCC ${fmtPct(flOcc,1)} · ADR ${fmtEUR(flAdr)}</div>
     </div>
@@ -19622,7 +19644,7 @@ function renderForecast(sel){
         <th rowspan="2" style="text-align:left">Month</th>
         <th colspan="3" class="g-26" style="text-align:center">Current OTB</th>
         <th colspan="3" class="g-25" style="background:rgba(142,95,168,.05);text-align:center" title="Same Time Last Year — what was already on the books exactly 364 days ago for this stay month (only bookings acquired by today−364).">STLY (−364d)</th>
-        <th colspan="3" class="g-25" style="background:rgba(142,95,168,.10);text-align:center">Final LY 2025</th>
+        <th colspan="3" class="g-25" style="background:rgba(142,95,168,.10);text-align:center" title="${escapeHtml(_lyHdr.tip)}">${_lyHdr.txt}</th>
         <th colspan="3" class="g-26" style="background:rgba(195,131,59,.10);text-align:center" title="Past months: actuals. Current month: actuals up to yesterday + forecast from today to month-end. Future months: forecast.">YTD + Forecast (live)</th>
         <th colspan="3" class="g-25" style="background:rgba(60,124,90,.08);text-align:center">Budget</th>
         <th colspan="1" class="g-kpi" style="background:rgba(91,138,118,.10);text-align:center;border-left:2.5px solid #5b8a76">Achievement</th>
@@ -19650,7 +19672,7 @@ function renderForecast(sel){
     const otbAdrM = m.otbRn>0 ? m.otbRev/m.otbRn : 0;
     const isEasterAdj = A.easterCorrectionApplied && m.y === 2027 && (m.mo === 3 || m.mo === 4);
     const easterBadge = isEasterAdj
-      ? ` <sup style="color:#8e5fa8;font-size:9px;font-weight:700;cursor:help" title="Final LY corrected for Holy Week.&#10;Mar 2027 = Mar 2026 + days 1-5 April 2026 (Easter part fell in April).&#10;Apr 2027 = (Apr 2026 − days 1-5 April 2026) + days 1-5 April 2025 (filled with non-Easter period: Easter 2025 was 20 Apr).">🐣</sup>`
+      ? ` <sup style="color:#8e5fa8;font-size:9px;font-weight:700;cursor:help" title="Forecast corrected for Holy Week.&#10;Easter 2026 fell on 5 April, Easter 2027 falls on 28 March, so the forecast for Mar 2027 learns its ADR and its day shape from Mar 2026 + days 1-5 April 2026, and Apr 2027 replaces those five days with days 1-5 April 2025 (an ordinary period: Easter 2025 was 20 Apr).&#10;&#10;Current OTB, STLY and Final LY are NOT corrected: they always show the real calendar month.">🐣</sup>`
       : '';
     body += `<tr>
       <td><b>${monthsITLong[m.mo-1]} ${m.y}</b>${easterBadge}</td>
