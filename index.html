@@ -2345,6 +2345,8 @@ table.data.sell-table .sell-drill{
     </div>
     <div class="panel" style="margin-top:14px"><div class="panel-head"><h3>What you actually earned</h3></div>
       <div class="panel-body" id="pf-actual"></div></div>
+    <div class="panel" style="margin-top:14px"><div class="panel-head"><h3>Against last year</h3></div>
+      <div class="panel-body" id="pf-yoy"></div></div>
     <div class="panel" style="margin-top:14px"><div class="panel-head"><h3>Scenario &mdash; what it could be</h3></div>
       <div class="panel-body" id="pf-scenario"></div></div>
   </section>
@@ -3076,6 +3078,8 @@ table.data.sell-table .sell-drill{
         <p style="margin:0 0 8px 0;font-family:ui-monospace,monospace;font-size:13px;background:rgba(46,125,107,.07);padding:8px 10px;border-radius:5px">gross revenue &minus; channel commission &minus; room cost &times; nights = what is left</p>
         <p style="margin:0 0 8px 0"><b>The commissions.</b> Expedia and Ctrip come from the rates already verified on real bookings &mdash; Expedia at 18%, and 16.5% on Condotta; Ctrip at 15%, rising to 18% on Alfani. Booking and Airbnb are list rates and depend on your contract, so check them. A channel with no rate set is counted as free and marked <b>&#9888; not set</b> in the commission column: better a warning than a profit that looks higher than it is.</p>
         <p style="margin:0 0 8px 0"><b>The room cost</b> is per occupied night &mdash; cleaning, linen, amenities, variable utilities. There is no way to read it from the PMS, so you type it, one figure per property. Until you do, the last column is revenue after commission, not profit, and the tab says so.</p>
+        <p style="margin:0 0 8px 0"><b>Against last year</b> answers the question revenue alone cannot: you sold more, but did you keep more? Nights, occupancy, ADR, gross, commission, cost and what is left, side by side, each arrow green only when the move is in your favour &mdash; so a rise in commission or cost shows red even though the number went up. Underneath, one line says what happened: <i>revenue is up &euro;6,145 but what is left is down</i> means the extra came through channels that take a cut and brought nights that cost money to service.</p>
+        <p style="margin:0 0 8px 0"><b>The comparison is like for like.</b> On the year in progress it compares 1 January to today against the same days of the year before, because the rest of this year is still bookings and not results: putting a full year that contains the future against a closed year would make the present win every time. On a year that is over, it compares the two full years.</p>
         <p style="margin:0 0 8px 0"><b>The scenario</b> uses the same chain, so the two rows can be read side by side. Set a target gross ADR, a target occupancy and the mix across channels; it gives the profit that would produce and the difference, both over the period and projected to a year. The mix has to add up to 100 and it tells you when it does not.</p>
         <p style="margin:0 0 0 0;font-size:12.5px;color:var(--ink-2)">What it is good for: the mix is the lever nobody prices. At the same ADR and the same occupancy, moving ten points from Booking to direct is worth around &euro;6,500 a year on Firenze Suite, &euro;7,200 on Condotta and &euro;9,600 on Palazzo Alfani. Same rooms, same price, only a different seller.</p>
       </div>

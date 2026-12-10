@@ -22,7 +22,7 @@
    "sto guardando il codice nuovo o quello in cache?". Si legge nel pannello
    di sincronizzazione (clic sul chip in alto) alla voce "Code version".
    DA AGGIORNARE a ogni modifica di engine.js. */
-const ENGINE_BUILD = '2026-12-10c · tab Profit: si apre davvero, e il periodo e sempre un anno intero';
+const ENGINE_BUILD = '2026-12-10d · Profit: confronto con l anno scorso a parita di giorni, con il verdetto in chiaro';
 const RMES_CLOUD = (function(){
   // Chiavi localStorage da sincronizzare (decisioni + config).
   const SYNC_KEYS = [
@@ -10998,6 +10998,95 @@ function renderProfit(){
   }
   host.innerHTML = h;
   /* ---------------- scenario ---------------- */
+  /* ---------------- contro l'anno scorso ----------------
+     Il confronto deve essere ONESTO. L'anno in corso contiene prenotazioni per
+     date future, che non sono ancora successe: metterlo intero contro un anno
+     chiuso fa vincere sempre il presente. Quindi se l'anno scelto e' quello in
+     corso si confrontano i due periodi da gennaio a OGGI; se e' un anno chiuso,
+     i due anni interi. Il titolo dice sempre quale dei due si sta guardando.
+     Il punto di tutto questo: un ricavo che sale non basta. Se sale insieme a
+     commissioni e notti vendute, il costo sale con loro e quello che resta puo'
+     essere piu' basso. */
+  const yh = document.getElementById('pf-yoy');
+  if (yh){
+    const annoSel = Math.floor(PF_FROM/10000);
+    const oggi = new Date(TODAY);
+    const annoOggi = oggi.getFullYear();
+    const inCorso = (annoSel === annoOggi);
+    const fineYmd = inCorso ? (annoOggi*10000 + (oggi.getMonth()+1)*100 + oggi.getDate()) : (annoSel*10000+1231);
+    const A2 = profitActual(sk, annoSel*10000+101, fineYmd);
+    const P2 = profitActual(sk, (annoSel-1)*10000+101, fineYmd - 10000);
+    let camere = 0; for (const id of structIdsFor(sk)) camere += (CFG.structures[id]||{}).roomsTotal || 0;
+    const gg = Math.max(1, Math.round((ymdToDate(fineYmd) - ymdToDate(annoSel*10000+101))/86400000) + 1);
+    const capA = camere * gg;
+    const occA = capA > 0 ? A2.rn/capA*100 : 0, occP = capA > 0 ? P2.rn/capA*100 : 0;
+    const d = (a, b) => (a - b);
+    const freccia = (v, buono) => {
+      if (Math.abs(v) < 0.5) return '<span style="color:var(--ink-3)">=</span>';
+      const su = v > 0, verde = (su === buono);
+      return '<span style="color:' + (verde ? '#2e7d6b' : '#a83b3b') + ';font-weight:700">' + (su ? '▲' : '▼') + '</span>';
+    };
+    const pc = (a, b) => (b > 0 ? ((a/b - 1)*100) : 0);
+    let y = '<p style="margin:0 0 10px 0;font-size:12.5px;color:var(--ink-2)">'
+          + (inCorso
+              ? '<b>' + annoSel + ' to date</b> (1 January &rarr; today) against the same days of ' + (annoSel-1)
+                + '. The rest of the year is still bookings, not results, so it is left out of both sides.'
+              : '<b>' + annoSel + '</b> against <b>' + (annoSel-1) + '</b>, both full years.')
+          + '</p>';
+    y += '<table class="data" style="width:100%"><thead><tr><th style="text-align:left"></th>'
+       + '<th>' + (annoSel-1) + '</th><th>' + annoSel + '</th><th>Difference</th></tr></thead><tbody>';
+    const riga = (lbl, vP, vA, fmt, buonoSeSale, nota) => {
+      const diff = d(vA, vP);
+      return '<tr><td style="text-align:left"' + (nota ? ' title="' + escapeHtml(nota) + '"' : '') + '>' + lbl + '</td>'
+        + '<td>' + fmt(vP) + '</td><td>' + fmt(vA) + '</td>'
+        + '<td>' + freccia(diff, buonoSeSale) + ' ' + fmt(Math.abs(diff))
+        + ' <span style="color:var(--ink-3)">(' + (pc(vA,vP) >= 0 ? '+' : '−') + Math.abs(pc(vA,vP)).toFixed(1) + '%)</span></td></tr>';
+    };
+    const n0 = v => Math.round(v).toLocaleString('en-GB');
+    const p1 = v => v.toFixed(1) + '%';
+    y += riga('Room nights sold', P2.rn, A2.rn, n0, true);
+    y += riga('Occupancy', occP, occA, p1, true);
+    y += riga('ADR', P2.rn>0?P2.lordo/P2.rn:0, A2.rn>0?A2.lordo/A2.rn:0, _pfEur, true);
+    y += riga('Gross revenue', P2.lordo, A2.lordo, _pfEur, true);
+    y += riga('Commission', P2.comm, A2.comm, _pfEur, false, 'More revenue through the channels means more commission, even at the same rates.');
+    if (A2.costo != null && P2.costo != null)
+      y += riga('Room cost', P2.costo, A2.costo, _pfEur, false, 'Selling more nights costs more: the cost follows the nights, not the price.');
+    const gA = (A2.guadagno != null) ? A2.guadagno : A2.netto;
+    const gP = (P2.guadagno != null) ? P2.guadagno : P2.netto;
+    y += '<tr class="total">' + riga(A2.guadagno != null ? '<b>What is left</b>' : '<b>Net of commission</b>', gP, gA, _pfEur, true).replace(/^<tr>|<\/tr>$/g,'') + '</tr>';
+    y += '</tbody></table>';
+    /* Il verdetto in una riga: e' il motivo per cui questa tabella esiste. */
+    const dLordo = A2.lordo - P2.lordo, dResta = gA - gP;
+    let verdetto = '';
+    if (dLordo > 0 && dResta < 0){
+      verdetto = '<b style="color:#a83b3b">Revenue is up ' + _pfEur(dLordo) + ' but what is left is down ' + _pfEur(Math.abs(dResta)) + '.</b> '
+        + 'You sold more and earned less: the extra came through channels that take a commission, and the extra nights brought their own cost.';
+    } else if (dLordo < 0 && dResta > 0){
+      verdetto = '<b style="color:#2e7d6b">Revenue is down ' + _pfEur(Math.abs(dLordo)) + ' but what is left is up ' + _pfEur(dResta) + '.</b> '
+        + 'You sold less and kept more: a cheaper mix, or fewer nights to service.';
+    } else if (dResta >= 0){
+      verdetto = '<b style="color:#2e7d6b">What is left is up ' + _pfEur(dResta) + '.</b> '
+        + (A2.lordo > 0 && P2.lordo > 0 && (gA/A2.lordo) > (gP/P2.lordo)
+            ? 'And the margin improved, so it is not only volume.' : 'Mostly volume: the margin did not improve.');
+    } else {
+      /* Perso da entrambi i lati, o perso nonostante il mix: dire QUALE dei due
+         ha pesato, altrimenti il numero rosso non suggerisce cosa fare. */
+      const dComm = A2.comm - P2.comm;
+      verdetto = '<b style="color:#a83b3b">What is left is down ' + _pfEur(Math.abs(dResta)) + '.</b> ';
+      if (dLordo < 0 && dComm > 0){
+        verdetto += 'Revenue fell ' + _pfEur(Math.abs(dLordo)) + ' and commission still rose ' + _pfEur(dComm)
+          + ': fewer nights sold, and a larger share of them through the channels. The mix moved the wrong way too.';
+      } else if (dLordo < 0){
+        verdetto += 'Revenue fell ' + _pfEur(Math.abs(dLordo)) + ', and the commission followed it down without making up the gap.';
+      } else {
+        verdetto += 'Revenue held, so it went on commission and on the cost of the extra nights.';
+      }
+    }
+    y += '<p style="margin:10px 0 0 0;font-size:13px;line-height:1.6">' + verdetto + '</p>';
+    if (A2.costo == null)
+      y += '<p style="margin:6px 0 0 0;font-size:12px;color:#7a4f1c">Without the room cost this compares revenue after commission, not profit: more nights sold cost more, and that part is missing.</p>';
+    yh.innerHTML = y;
+  }
   const sh = document.getElementById('pf-scenario');
   if (!sh) return;
   const sc = cfg.scenario || {};
