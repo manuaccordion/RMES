@@ -1650,6 +1650,7 @@ table.data.sell-table .sell-drill{
     <button class="tab" data-tab="rate"><span class="ico" style="color:#d18b2c"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg></span>Rate Shopper</button>
     <button class="tab" data-tab="pri"><span class="ico" style="color:#b1432f"><svg viewBox="0 0 24 24"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></svg></span>RMES</button>
     <button class="tab" data-tab="baseprice"><span class="ico" style="color:#2e7d6b"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M15 8.6a4 4 0 1 0 0 6.8"/><line x1="6.5" y1="10.6" x2="13" y2="10.6"/><line x1="6.5" y1="13.4" x2="13" y2="13.4"/></svg></span>Export Pricing</button>
+    <button class="tab" data-tab="profit"><span class="ico" style="color:#2e7d6b"><svg viewBox="0 0 24 24"><line x1="12" y1="1" x2="12" y2="23"/><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg></span>Profit</button>
     <button class="tab" data-tab="checks"><span class="ico" style="color:#b06fa0"><svg viewBox="0 0 24 24"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg></span>Check Updates</button>
     <button class="tab" data-tab="instr"><span class="ico" style="color:#8b6f47"><svg viewBox="0 0 24 24"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></svg></span>Playbook</button>
   </nav>
@@ -2328,6 +2329,25 @@ table.data.sell-table .sell-drill{
   </section>
 
   <!-- ============ SECTION 10b: BASE PRICE BREAKDOWN ============ -->
+  <section class="tab-panel" id="panel-profit">
+    <div class="section-head">
+      <div><h2>Profit</h2></div>
+    </div>
+    <div class="panel">
+      <div class="panel-body" style="display:flex;gap:16px;align-items:flex-end;flex-wrap:wrap">
+        <label style="font-size:12px;color:var(--ink-2)">From <input type="date" id="pf-from" style="padding:6px 8px;border:1px solid var(--line);border-radius:4px;font-family:inherit;font-size:12px"></label>
+        <label style="font-size:12px;color:var(--ink-2)">To <input type="date" id="pf-to" style="padding:6px 8px;border:1px solid var(--line);border-radius:4px;font-family:inherit;font-size:12px"></label>
+        <label style="font-size:12px;color:var(--ink-2)"><b>Cost per occupied room night</b>
+          <input type="number" id="pf-cost" min="0" max="500" step="1" placeholder="set it"
+                 style="width:90px;padding:6px 8px;border:1px solid #2e7d6b;border-radius:4px;font-family:'DM Mono',monospace;text-align:right;font-size:13px;background:#f2f9f7"> €</label>
+        <button id="pf-apply" class="btn" style="padding:7px 14px">Apply</button>
+      </div>
+    </div>
+    <div class="panel" style="margin-top:14px"><div class="panel-head"><h3>What you actually earned</h3></div>
+      <div class="panel-body" id="pf-actual"></div></div>
+    <div class="panel" style="margin-top:14px"><div class="panel-head"><h3>Scenario &mdash; what it could be</h3></div>
+      <div class="panel-body" id="pf-scenario"></div></div>
+  </section>
   <section class="tab-panel" id="panel-baseprice">
     <div class="section-head">
       <div><h2>Export Pricing</h2></div>
@@ -2429,6 +2449,11 @@ table.data.sell-table .sell-drill{
         </div>
         <table class="data" id="qa-table" style="margin-top:8px">
           <tbody>
+        <tr class="qa-row"><td class="qa-q">Where do I see what I actually earn?</td><td class="qa-a">The <b>Profit</b> tab. The revenue everywhere else is <b>gross</b> &mdash; the channel commission is inside it and was never taken out. There you pick a period, type the <b>cost per occupied room night</b> (cleaning, linen, amenities: nobody can read it from the PMS, you set it per property), and the chain closes: gross &minus; commission &minus; room cost = what is left. Underneath, a scenario: set a target gross ADR, a target occupancy and a channel mix, and it tells you what the profit would be and the difference per year. <a href="#instr-profit" class="qa-link">open</a></td></tr>
+        <tr class="qa-row"><td class="qa-q">What does a point of direct booking is worth?</td><td class="qa-a">Moving <b>10 points from Booking to direct</b>, at the same ADR and the same occupancy, is worth about <b>&euro;6,500 a year on Firenze Suite, &euro;7,200 on Condotta and &euro;9,600 on Palazzo Alfani</b> &mdash; roughly &euro;23,000 across the three. Nothing else changes: same rooms sold, same price, only who sells them. The Profit tab computes it on your own figures. <a href="#instr-profit" class="qa-link">open</a></td></tr>
+        <tr class="qa-row"><td class="qa-q">How is the Base Price calculated?</td><td class="qa-a">Five steps, all visible in <b>Export Pricing</b>. <b>1 &middot; Historical median</b> &mdash; the median price actually achieved on the base room type on the same weekday of the same month, over 2024 and 2025, net of OTA markup. <b>2 &middot; Target growth</b> &mdash; that median plus the growth you set for the month (today +5%). <b>3 &middot; Compset ceiling</b> &mdash; your competitors on Expedia, weighted and shifted by your positioning offsets, divided by your own Expedia markup: the Base can never go above it. <b>4 &middot; Anchor guard-rail</b> &mdash; never more than &plusmn;50% from the annual Anchor. <b>5 &middot; Floor</b> &mdash; never below the property minimum. Every figure has a tooltip saying where it came from. <a href="#instr-rmes" class="qa-link">open</a></td></tr>
+        <tr class="qa-row"><td class="qa-q">Is the Base Price the price I should load?</td><td class="qa-a">Not by itself. Step 1 is the median of what was <i>actually achieved</i>, so it already contains the mix of early cheap bookings and late expensive ones: it is the price you want to end up with, not the one to open at. That is what the <b>price ladder</b> is for &mdash; it keeps the Base in the middle and raises the price as the night fills. <a href="#instr-rmes" class="qa-link">open</a></td></tr>
+        <tr class="qa-row"><td class="qa-q">What is the price ladder?</td><td class="qa-a">A spread around the Base for room types with <b>more than one unit</b>. Base 100 on four rooms at &plusmn;10% gives <b>90 &middot; 97 &middot; 103 &middot; 110</b>: the first unit opens below the Base and the last one sells above it, so selling them all brings the average back to 100. It climbs on <b>rooms left that night</b>, not on days to arrival. A room type with a single unit has no ladder &mdash; it sells once, at one price. Set it per room type in the RMES tab; it is off until you turn it on. <a href="#instr-rmes" class="qa-link">open</a></td></tr>
         <tr class="qa-row"><td class="qa-q">Does the Base Price recalculate every day?</td><td class="qa-a">Yes. It is recomputed from scratch every time the dashboard opens, for all 365 days. Nothing is frozen. <a href="#instr-rmes" class="qa-link">open</a></td></tr>
         <tr class="qa-row"><td class="qa-q">Does the selling horizon limit the Base Price?</td><td class="qa-a">No. The Base Price exists for all 365 days. The horizon limits two other things: beyond it the Goal Value does not cap the Base, and RMES does not move the price. <a href="#instr-rmes" class="qa-link">open</a></td></tr>
         <tr class="qa-row"><td class="qa-q">What is the selling horizon?</td><td class="qa-a">The lead time within which 80% of that property's bookings arrive. The system computes it from your own data, you do not set it. Firenze 54 days &middot; Condotta 50 &middot; Alfani 104 &middot; Enis 59 &middot; Nazionale 104 &middot; Porte Nuove 80. <a href="#instr-rmes" class="qa-link">open</a></td></tr>
@@ -2892,6 +2917,17 @@ table.data.sell-table .sell-drill{
       <div class="panel-body" style="padding:0 18px 18px 18px;line-height:1.55">
 
         <p style="margin:0 0 10px 0"><b>In one sentence:</b> the Base Price says what a date is worth structurally. The RMES says what is happening on that date <i>right now</i>, and nudges the price from there. <b>Your own pickup is the only thing that moves the price.</b> Everything else can only hold a move back.</p>
+        <h4 style="margin:14px 0 6px 0;font-size:13.5px;color:#7a4f1c">The price ladder &mdash; the Base is the middle, not the opening price</h4>
+        <p style="margin:0 0 8px 0;font-size:13px">Step 1 of the Base Price is the <b>median of the ADR actually achieved</b>. Inside that figure there is already the mix of guests who booked early and cheap and guests who booked late and dear. So the Base is <b>the price you want to end up with</b>, not the one to put on sale on day one: loading it flat means opening where you used to close.</p>
+        <p style="margin:0 0 8px 0;font-size:13px">The ladder puts it back in its place. The Base stays the <b>middle</b>, and the price to load climbs as the night fills. Base 100 on a room type with four units at &plusmn;10%:</p>
+        <p style="margin:0 0 8px 0;font-family:ui-monospace,monospace;font-size:13px;background:rgba(122,79,28,.07);padding:8px 10px;border-radius:5px">4 free &rarr; 90 &nbsp;&middot;&nbsp; 3 free &rarr; 97 &nbsp;&middot;&nbsp; 2 free &rarr; 103 &nbsp;&middot;&nbsp; 1 free &rarr; 110 &nbsp;&nbsp;&mdash;&nbsp; average 100</p>
+        <ul style="margin:0 0 8px 0;padding-left:18px;font-size:13px">
+          <li>It climbs on <b>rooms left that night</b>, not on days to arrival.</li>
+          <li>It <b>replaces</b>, it does not add: RMES moves the Base, the ladder turns the Base into the price to load. Nothing is counted twice.</li>
+          <li>A room type with a <b>single unit has no ladder</b>: it sells once, at one price. Enis, Nazionale 35 and Porte Nuove are entirely single units, so the ladder never applies there.</li>
+          <li>Set it per room type in this tab, off / &plusmn;10% / &plusmn;20%. It is <b>off until you turn it on</b>, and the setting is shared with the other browsers like every other one.</li>
+        </ul>
+        <p style="margin:0 0 12px 0;font-size:12.5px;color:var(--ink-2)">One thing to keep in mind: the average lands on the Base <i>if you sell every unit</i>. Selling half means selling the cheaper half, so the realised ADR comes out below the Base &mdash; which is the honest outcome, because you sold less.</p>
 
         <div style="margin:4px 0 14px 0;padding:10px 14px;background:#fbfaf6;border:1px solid var(--line);border-radius:6px;font-size:12.5px;line-height:1.8">
           <b>A · Pickup</b> &nbsp;<span style="color:#2c7a4b">the engine</span> &mdash; moves the price up or down<br>
@@ -3033,6 +3069,17 @@ table.data.sell-table .sell-drill{
       </details>
 
     <!-- BASE PRICE TAB (= Export Pricing tab) -->
+    <details id="instr-profit" class="panel" style="margin-bottom:14px;border-left:3px solid #2e7d6b">
+      <summary style="cursor:pointer;padding:12px 16px;font-weight:700;font-size:14px">&euro; Profit &mdash; what is left after commission and cost</summary>
+      <div class="panel-body" style="padding:0 16px 14px 16px">
+        <p style="margin:0 0 8px 0">Every revenue figure in this dashboard is <b>gross</b>: it is what the guest paid, with the channel commission still inside it. That is the right basis for comparing dates and channels, but it is not what you earn. This tab closes the chain.</p>
+        <p style="margin:0 0 8px 0;font-family:ui-monospace,monospace;font-size:13px;background:rgba(46,125,107,.07);padding:8px 10px;border-radius:5px">gross revenue &minus; channel commission &minus; room cost &times; nights = what is left</p>
+        <p style="margin:0 0 8px 0"><b>The commissions.</b> Expedia and Ctrip come from the rates already verified on real bookings &mdash; Expedia at 18%, and 16.5% on Condotta; Ctrip at 15%, rising to 18% on Alfani. Booking and Airbnb are list rates and depend on your contract, so check them. A channel with no rate set is counted as free and marked <b>&#9888; not set</b> in the commission column: better a warning than a profit that looks higher than it is.</p>
+        <p style="margin:0 0 8px 0"><b>The room cost</b> is per occupied night &mdash; cleaning, linen, amenities, variable utilities. There is no way to read it from the PMS, so you type it, one figure per property. Until you do, the last column is revenue after commission, not profit, and the tab says so.</p>
+        <p style="margin:0 0 8px 0"><b>The scenario</b> uses the same chain, so the two rows can be read side by side. Set a target gross ADR, a target occupancy and the mix across channels; it gives the profit that would produce and the difference, both over the period and projected to a year. The mix has to add up to 100 and it tells you when it does not.</p>
+        <p style="margin:0 0 0 0;font-size:12.5px;color:var(--ink-2)">What it is good for: the mix is the lever nobody prices. At the same ADR and the same occupancy, moving ten points from Booking to direct is worth around &euro;6,500 a year on Firenze Suite, &euro;7,200 on Condotta and &euro;9,600 on Palazzo Alfani. Same rooms, same price, only a different seller.</p>
+      </div>
+    </details>
     <details id="instr-export" class="panel" style="margin-bottom:14px;border-left:3px solid #c4823b">
       <summary style="cursor:pointer;padding:14px 18px;font-weight:700;font-size:15px;color:#5a3a14">⑧ Export Pricing — full transparency on Base Price & RMES</summary>
       <div style="padding:0 18px 16px;line-height:1.55">

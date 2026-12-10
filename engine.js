@@ -22,7 +22,7 @@
    "sto guardando il codice nuovo o quello in cache?". Si legge nel pannello
    di sincronizzazione (clic sul chip in alto) alla voce "Code version".
    DA AGGIORNARE a ogni modifica di engine.js. */
-const ENGINE_BUILD = '2026-12-09a · il pickup conta la finestra dichiarata: numero e dettaglio coincidono, e la cella si apre';
+const ENGINE_BUILD = '2026-12-10b · tab Profit: commissioni e costo camera, con scenari sul mix. Forbice agganciata a Export Pricing';
 const RMES_CLOUD = (function(){
   // Chiavi localStorage da sincronizzare (decisioni + config).
   const SYNC_KEYS = [
@@ -42,6 +42,8 @@ const RMES_CLOUD = (function(){
     'rmes_pickup_thresholds_v1',
     'rmes_target_growth_v1',
     'rmes_floor_v1',
+    'rmes_price_ladder_v1',   // forbice di prezzo per tipologia — condivisa
+    'rmes_profit_cfg_v1',     // costo camera, commissioni e scenari — condivisi
     'rmes_compset_offsets_v1',
     'rmes_compset_weights_v1',
     'rmes_base_price_v1',
@@ -638,6 +640,8 @@ const RMES_CLOUD = (function(){
   const CONFIG_TS_KEY = 'rmes_cfg_ts_v1';
   const CONFIG_MERGE_KEYS = [
     'rmes_floor_v1',
+    'rmes_price_ladder_v1',   // forbice di prezzo per tipologia — condivisa
+    'rmes_profit_cfg_v1',     // costo camera, commissioni e scenari — condivisi
     'rmes_base_price_v1',
     'rmes_target_growth_v1',
     'rmes_total_cap_v1',
@@ -1017,6 +1021,7 @@ function _rmesRedrawActiveTab(){
     else if (CURRENT_TAB === 'baseprice' && typeof renderPriceChain === 'function') { renderPriceChain(); }
     else if (CURRENT_TAB === 'pri' && typeof renderRMESTab === 'function') renderRMESTab();
     else if (CURRENT_TAB === 'checks' && typeof renderCheckUpdates === 'function') renderCheckUpdates();
+    else if (CURRENT_TAB === 'profit' && typeof renderProfit === 'function') renderProfit();
   } catch(e){ console.warn('redraw', e); }
 }
 function _rmesScheduleRemoteRedraw(){
@@ -8200,6 +8205,12 @@ function renderPriceChain(){
   h += th('AirDNA', 'RMES — the market check: holds an increase back when the market is quiet, a decrease when it is busy.');
   h += th('Signal', 'The combined RMES effect, after the guard-rails and the daily step limit.');
   h += th('SUGGESTED', 'The price to load on Beddy: Base Price × signal, then LMF and Event Factor.', true);
+  /* La forbice e' l'ultimo passaggio: trasforma il suggerito, che e' il prezzo
+     che si vuole ottenere in media, nel prezzo da caricare ADESSO in base a
+     quante camere restano quella notte. La colonna compare solo dove la
+     forbice e' accesa, cosi' chi non la usa non si trova una colonna in piu'. */
+  const _ladderOn = !!sel && fpLadderPct(sel, (CFG.structures[sel] || {}).baseRT) > 0;
+  if (_ladderOn) h += th('TO LOAD', 'The suggested price put through the price ladder: it depends on how many rooms are still free that night. The suggestion is the average you want to end up with; this is what to put on sale today.', true);
   h += '</tr></thead><tbody>';
 
   for (const r of rows){
@@ -8259,6 +8270,25 @@ function renderPriceChain(){
               dev > 0 ? 'color:#1e6b4a;font-weight:700' : (dev < 0 ? 'color:#a83b3b;font-weight:700' : 'color:#999'));
       h += td('<b>' + eur(e ? e.price : null) + '</b>',
               'The price to load on Beddy.', 'border-left:2px solid #f0eae0;background:#fdfbf7');
+      if (_ladderOn){
+        const _rt = (CFG.structures[sel] || {}).baseRT;
+        const _n  = ((CFG.structures[sel] || {}).rooms || {})[_rt] || 0;
+        /* quante ne sono gia' andate quella notte su questa tipologia */
+        let _sold = 0;
+        try {
+          const _idx = fcstDayIndex(sel);
+          const _D = (_idx.byRt[_rt] || {})[r.ymd];
+          _sold = _D ? _D.rn : 0;
+        } catch(err){}
+        const _L = fpLadderPrice(sel, _rt, (e ? e.price : 0), _sold);
+        const _libere = Math.max(0, _n - Math.round(_sold));
+        h += td(_L.price > 0 ? '<b>' + eur(_L.price) + '</b>' : '—',
+                _libere + ' of ' + _n + ' still free tonight — step ' + (_L.step + 1) + ' of ' + _n
+                + ' on a ±' + _L.pct + '% ladder.\nThe full ladder: '
+                + fpLadderSteps(sel, _rt, (e ? e.price : 0)).map(p => Math.round(p)).join(' → ') + ' €.'
+                + '\nSelling every room, the average lands back on the suggested price.',
+                'border-left:2px solid #e8dcc8;background:#fdf8ef;color:#7a4f1c');
+      }
     }
     h += '</tr>';
   }
@@ -10781,6 +10811,322 @@ function fp_setTargetGrowth(structKey, month, pct){
   obj[structKey][month] = pct;
   localStorage.setItem(FP_TARGET_GROWTH_KEY, JSON.stringify(obj));
 }
+/* ===========================================================================
+   GUADAGNO REALE — dal ricavo lordo a quello che resta
+   Il ricavo che la dashboard mostra e' LORDO: dentro c'e' la commissione del
+   canale, che non e' mai stata tolta da nessuna parte. E non c'e' il costo
+   della camera. Qui si chiude il conto:
+       ricavo lordo - commissione del canale - costo camera x notti = guadagno
+   Le commissioni di Expedia e Ctrip sono quelle gia' verificate su prenotazioni
+   reali (COMMISSIONI, in cima al file). Booking e Airbnb li' non ci sono perche'
+   non servono a correggere il ricavo - incassi tu e paghi dopo - ma al guadagno
+   servono eccome: stanno qui, e si possono cambiare, perche' dipendono dal
+   contratto e nessuno li ha verificati per voi.
+   Il COSTO CAMERA e' per notte occupata: pulizia, biancheria, cortesia,
+   utenze variabili. Lo mettete voi, struttura per struttura: non c'e' modo di
+   ricavarlo dai dati del PMS.
+   =========================================================================== */
+const PROFIT_KEY = 'rmes_profit_cfg_v1';
+/* Commissioni usate per il GUADAGNO, canale per canale. Quelle di Expedia e
+   Ctrip arrivano da COMMISSIONI (verificate); Booking e Airbnb sono i valori
+   di listino piu' comuni e vanno confermati sul contratto. */
+const PROFIT_COMM_DEFAULTS = { Booking: 15, Expedia: 18, Ctrip: 15, Airbnb: 15.5, Direct: 0, Other: 0,
+  /* code lunghe viste nei dati: Homeaway e VRBO sono gruppo Expedia */
+  Homeaway_it: 18, Homeaway: 18, Vrbo: 18 };
+function profitCfg(structKey){
+  let obj = {};
+  try { const raw = localStorage.getItem(PROFIT_KEY); if (raw) obj = JSON.parse(raw) || {}; } catch(e){}
+  const mine = obj[structKey] || {};
+  /* La commissione di default segue la struttura dove COMMISSIONI la distingue:
+     Expedia e' 16.5% su Condotta, Ctrip 18% su Alfani. */
+  const comm = Object.assign({}, PROFIT_COMM_DEFAULTS);
+  try {
+    if (typeof COMMISSIONI !== 'undefined'){
+      const e = COMMISSIONI.expedia, c = COMMISSIONI.ctrip;
+      if (e) comm.Expedia = 100 * (e[structKey] != null ? e[structKey] : e.standard);
+      if (c) comm.Ctrip   = 100 * (c[structKey] != null ? c[structKey] : c.standard);
+    }
+  } catch(err){}
+  return {
+    roomCost: (typeof mine.roomCost === 'number') ? mine.roomCost : null,
+    comm: Object.assign(comm, mine.comm || {}),
+    scenario: Object.assign({ adr:null, occ:null, mix:null }, mine.scenario || {})
+  };
+}
+function profitSetCfg(structKey, patch){
+  let obj = {};
+  try { const raw = localStorage.getItem(PROFIT_KEY); if (raw) obj = JSON.parse(raw) || {}; } catch(e){}
+  obj[structKey] = Object.assign({}, obj[structKey] || {}, patch || {});
+  try { localStorage.setItem(PROFIT_KEY, JSON.stringify(obj)); } catch(e){}
+}
+/* Il consuntivo: per ogni canale notti, ricavo lordo, commissione, netto.
+   Periodo per data di SOGGIORNO, perche' il costo camera si paga sulla notte. */
+function profitActual(structKey, daYmd, aYmd){
+  const keys = new Set(structKeysFor(structKey));
+  const cfg = profitCfg(structKey);
+  const perCh = {};
+  let rn = 0, lordo = 0;
+  for (const b of BOOKINGS){
+    if (b.cancelled || !keys.has(b.struct)) continue;
+    for (const y of (b.stayYmds || [])){
+      if (y < daYmd || y > aYmd) continue;
+      const ch = b.canale || 'Other';
+      if (!perCh[ch]) perCh[ch] = { rn:0, lordo:0 };
+      const unit = b.virtualRoom ? 0 : 1;
+      perCh[ch].rn += unit; perCh[ch].lordo += b.revPerNight;
+      rn += unit; lordo += b.revPerNight;
+    }
+  }
+  const righe = Object.keys(perCh).sort((a,b) => perCh[b].lordo - perCh[a].lordo).map(ch => {
+    const p = perCh[ch];
+    /* Un canale che non ha una commissione configurata vale ZERO, e sembra
+       gratis. Succede con le code lunghe tipo Homeaway_it, che e' gruppo
+       Expedia. Si marca, cosi' il guadagno non risulta piu' alto del vero
+       senza che nessuno se ne accorga. */
+    const noto = (cfg.comm[ch] != null);
+    const pct = noto ? cfg.comm[ch] : 0;
+    const comm = p.lordo * pct / 100;
+    return { canale: ch, rn: p.rn, lordo: p.lordo, commPct: pct, comm: comm,
+             senzaComm: (!noto && p.lordo > 0),
+             netto: p.lordo - comm, adr: p.rn > 0 ? p.lordo / p.rn : 0 };
+  });
+  const comm = righe.reduce((s, r) => s + r.comm, 0);
+  const costo = (cfg.roomCost != null) ? cfg.roomCost * rn : null;
+  const netto = lordo - comm;
+  return { righe, rn, lordo, comm, netto,
+           roomCost: cfg.roomCost, costo,
+           guadagno: (costo != null) ? netto - costo : null,
+           margine: (costo != null && lordo > 0) ? (netto - costo) / lordo : null };
+}
+/* Lo scenario: tariffa lorda obiettivo, occupazione obiettivo e mix per canale.
+   Stessa catena del consuntivo, cosi' i due numeri sono confrontabili. */
+function profitScenario(structKey, daYmd, aYmd, sc){
+  const cfg = profitCfg(structKey);
+  const ids = structIdsFor(structKey);
+  let camere = 0;
+  for (const id of ids) camere += (CFG.structures[id] || {}).roomsTotal || 0;
+  const g = Math.max(0, Math.round((ymdToDate(aYmd) - ymdToDate(daYmd)) / 86400000) + 1);
+  const cap = camere * g;
+  const occ = (sc && sc.occ != null) ? sc.occ / 100 : 0;
+  const adr = (sc && sc.adr != null) ? sc.adr : 0;
+  const rn = cap * occ;
+  const lordo = rn * adr;
+  const mix = (sc && sc.mix) || {};
+  const righe = Object.keys(mix).filter(ch => mix[ch] > 0).map(ch => {
+    const quota = mix[ch] / 100;
+    const l = lordo * quota;
+    const pct = (cfg.comm[ch] != null) ? cfg.comm[ch] : 0;
+    return { canale: ch, rn: rn * quota, lordo: l, commPct: pct,
+             comm: l * pct / 100, netto: l - l * pct / 100, adr: adr };
+  });
+  const comm = righe.reduce((s, r) => s + r.comm, 0);
+  const costo = (cfg.roomCost != null) ? cfg.roomCost * rn : null;
+  const netto = lordo - comm;
+  const sommaMix = Object.keys(mix).reduce((s, ch) => s + (+mix[ch] || 0), 0);
+  return { righe, rn, lordo, comm, netto, cap, camere, giorni: g,
+           roomCost: cfg.roomCost, costo,
+           guadagno: (costo != null) ? netto - costo : null,
+           margine: (costo != null && lordo > 0) ? (netto - costo) / lordo : null,
+           sommaMix: sommaMix, mixOk: Math.abs(sommaMix - 100) < 0.5 };
+}
+/* La tab Profit. Due blocchi: quello che e' successo e quello che potrebbe
+   succedere, con la stessa catena di calcolo, cosi' i due numeri si possono
+   mettere uno accanto all'altro senza trucchi. */
+let PF_FROM = null, PF_TO = null;
+function _pfEur(n){ return (n == null) ? '—' : '€' + Math.round(n).toLocaleString('en-GB'); }
+function _pfYmd(s){ if (!s) return null; const p = s.split('-'); return +p[0]*10000 + +p[1]*100 + +p[2]; }
+function _pfIso(y){ const s = String(y); return s.slice(0,4)+'-'+s.slice(4,6)+'-'+s.slice(6,8); }
+function renderProfit(){
+  const host = document.getElementById('pf-actual');
+  if (!host) return;
+  const sk = CURRENT_STRUCT;
+  /* periodo di default: l'anno in corso */
+  if (!PF_FROM){ const y = new Date(TODAY).getFullYear(); PF_FROM = y*10000+101; PF_TO = y*10000+1231; }
+  const fi = document.getElementById('pf-from'), ti = document.getElementById('pf-to'),
+        ci = document.getElementById('pf-cost');
+  if (fi && !fi.value) fi.value = _pfIso(PF_FROM);
+  if (ti && !ti.value) ti.value = _pfIso(PF_TO);
+  const cfg = profitCfg(sk);
+  if (ci) ci.value = (cfg.roomCost != null) ? cfg.roomCost : '';
+  const A = profitActual(sk, PF_FROM, PF_TO);
+  const r2 = n => n.toFixed(1);
+  let h = '<table class="data" style="width:100%"><thead><tr>'
+        + '<th style="text-align:left">Channel</th><th>Room nights</th><th>Mix</th><th>ADR</th>'
+        + '<th>Gross revenue</th><th>Commission</th><th>Cost</th><th>Net to you</th></tr></thead><tbody>';
+  for (const r of A.righe){
+    const quota = A.lordo > 0 ? r.lordo / A.lordo * 100 : 0;
+    const cost = (A.roomCost != null) ? A.roomCost * r.rn : null;
+    const resta = r.netto - (cost || 0);
+    h += '<tr><td style="text-align:left">' + escapeHtml(r.canale) + '</td>'
+       + '<td>' + r.rn + '</td><td>' + r2(quota) + '%</td><td>' + _pfEur(r.adr) + '</td>'
+       + '<td>' + _pfEur(r.lordo) + '</td>'
+       + '<td style="color:' + (r.senzaComm ? '#c08838' : '#a83b3b') + '"' + (r.senzaComm ? ' title="No commission is configured for this channel, so it is counted as free. Set its rate or the profit comes out higher than it is."' : '') + '>'
+       + (r.comm > 0 ? '−' + _pfEur(r.comm) + ' <span style="color:var(--ink-3)">(' + r2(r.commPct) + '%)</span>' : (r.senzaComm ? '⚠ not set' : '—')) + '</td>'
+       + '<td style="color:#a83b3b">' + (cost != null && cost > 0 ? '−' + _pfEur(cost) : '—') + '</td>'
+       + '<td style="font-weight:700">' + _pfEur(A.roomCost != null ? resta : r.netto) + '</td></tr>';
+  }
+  h += '<tr class="total"><td style="text-align:left"><b>Total</b></td><td><b>' + A.rn + '</b></td><td>100%</td>'
+     + '<td>' + _pfEur(A.rn > 0 ? A.lordo / A.rn : 0) + '</td>'
+     + '<td><b>' + _pfEur(A.lordo) + '</b></td>'
+     + '<td style="color:#a83b3b"><b>−' + _pfEur(A.comm) + '</b></td>'
+     + '<td style="color:#a83b3b"><b>' + (A.costo != null ? '−' + _pfEur(A.costo) : '—') + '</b></td>'
+     + '<td><b>' + _pfEur(A.guadagno != null ? A.guadagno : A.netto) + '</b></td></tr>';
+  h += '</tbody></table>';
+  if (A.roomCost == null){
+    h += '<p style="margin:10px 0 0 0;font-size:12.5px;color:#7a4f1c">Set the <b>cost per occupied room night</b> above and the last column becomes real profit. Without it you are looking at revenue after commission only.</p>';
+  } else {
+    h += '<p style="margin:10px 0 0 0;font-size:12.5px;color:var(--ink-2)">Commission took <b>' + r2(A.lordo > 0 ? A.comm/A.lordo*100 : 0) + '%</b> of the gross'
+       + ' and the rooms cost <b>' + _pfEur(A.costo) + '</b>. What is left is <b>' + _pfEur(A.guadagno) + '</b>, a margin of <b>' + r2(A.margine*100) + '%</b>.</p>';
+  }
+  host.innerHTML = h;
+  /* ---------------- scenario ---------------- */
+  const sh = document.getElementById('pf-scenario');
+  if (!sh) return;
+  const sc = cfg.scenario || {};
+  const canali = ['Direct','Booking','Expedia','Ctrip','Airbnb'];
+  const mixOggi = {};
+  for (const r of A.righe) mixOggi[r.canale] = A.lordo > 0 ? +(r.lordo/A.lordo*100).toFixed(1) : 0;
+  const mix = sc.mix || mixOggi;
+  const adr = (sc.adr != null) ? sc.adr : Math.round(A.rn > 0 ? A.lordo/A.rn : 0);
+  let camere = 0; for (const id of structIdsFor(sk)) camere += (CFG.structures[id]||{}).roomsTotal || 0;
+  const giorni = Math.max(1, Math.round((ymdToDate(PF_TO) - ymdToDate(PF_FROM))/86400000) + 1);
+  const occOggi = camere > 0 ? +(A.rn/(camere*giorni)*100).toFixed(1) : 0;
+  const occ = (sc.occ != null) ? sc.occ : occOggi;
+  let s = '<div style="display:flex;gap:18px;flex-wrap:wrap;align-items:flex-end;margin-bottom:12px">';
+  s += '<label style="font-size:12px;color:var(--ink-2)">Target gross ADR <input type="number" id="pf-adr" value="' + adr + '" min="0" max="2000" step="5" style="width:80px;padding:6px 8px;border:1px solid var(--line);border-radius:4px;font-family:\'DM Mono\',monospace;text-align:right"> €</label>';
+  s += '<label style="font-size:12px;color:var(--ink-2)">Target occupancy <input type="number" id="pf-occ" value="' + occ + '" min="0" max="100" step="1" style="width:70px;padding:6px 8px;border:1px solid var(--line);border-radius:4px;font-family:\'DM Mono\',monospace;text-align:right"> %</label>';
+  s += '<span style="font-size:11.5px;color:var(--ink-3)">today: ADR ' + _pfEur(A.rn>0?A.lordo/A.rn:0) + ' · occupancy ' + occOggi + '%</span>';
+  s += '</div><div style="display:flex;gap:14px;flex-wrap:wrap;margin-bottom:12px">';
+  for (const ch of canali){
+    s += '<label style="font-size:12px;color:var(--ink-2)">' + ch + ' <input type="number" class="pf-mix" data-ch="' + ch + '" value="'
+       + (mix[ch] != null ? mix[ch] : 0) + '" min="0" max="100" step="1" style="width:62px;padding:5px 7px;border:1px solid var(--line);border-radius:4px;font-family:\'DM Mono\',monospace;text-align:right"> %</label>';
+  }
+  s += '<span id="pf-mix-sum" style="font-size:12px;font-family:\'DM Mono\',monospace"></span></div>';
+  s += '<div id="pf-sc-out"></div>';
+  sh.innerHTML = s;
+  const disegnaSc = () => {
+    const m = {};
+    document.querySelectorAll('.pf-mix').forEach(i => { m[i.dataset.ch] = +i.value || 0; });
+    const a = +document.getElementById('pf-adr').value || 0;
+    const o = +document.getElementById('pf-occ').value || 0;
+    const S = profitScenario(sk, PF_FROM, PF_TO, { adr:a, occ:o, mix:m });
+    const sumEl = document.getElementById('pf-mix-sum');
+    if (sumEl){
+      sumEl.textContent = 'mix = ' + S.sommaMix.toFixed(0) + '%';
+      sumEl.style.color = S.mixOk ? '#2e7d6b' : '#a83b3b';
+    }
+    const out = document.getElementById('pf-sc-out');
+    if (!out) return;
+    let t = '<table class="data" style="width:100%"><thead><tr><th style="text-align:left"></th>'
+          + '<th>Room nights</th><th>Gross revenue</th><th>Commission</th><th>Cost</th><th>Profit</th><th>Margin</th></tr></thead><tbody>';
+    const riga = (lbl, R, bold) => '<tr' + (bold ? ' class="total"' : '') + '><td style="text-align:left">' + lbl + '</td>'
+      + '<td>' + Math.round(R.rn) + '</td><td>' + _pfEur(R.lordo) + '</td>'
+      + '<td style="color:#a83b3b">−' + _pfEur(R.comm) + '</td>'
+      + '<td style="color:#a83b3b">' + (R.costo != null ? '−' + _pfEur(R.costo) : '—') + '</td>'
+      + '<td style="font-weight:700">' + _pfEur(R.guadagno != null ? R.guadagno : R.netto) + '</td>'
+      + '<td>' + (R.margine != null ? (R.margine*100).toFixed(1) + '%' : '—') + '</td></tr>';
+    t += riga('Actual', A, false);
+    t += riga('<b>Scenario</b>', S, true);
+    t += '</tbody></table>';
+    if (A.guadagno != null && S.guadagno != null){
+      const d = S.guadagno - A.guadagno;
+      t += '<p style="margin:10px 0 0 0;font-size:13px;color:' + (d >= 0 ? '#2e7d6b' : '#a83b3b') + '">'
+         + '<b>' + (d >= 0 ? '+' : '−') + _pfEur(Math.abs(d)) + '</b> over the period'
+         + (giorni > 0 ? ' — ' + (d >= 0 ? '+' : '−') + _pfEur(Math.abs(d)/giorni*365) + ' a year at this pace.' : '') + '</p>';
+    }
+    if (!S.mixOk) t += '<p style="margin:6px 0 0 0;font-size:12px;color:#a83b3b">The channel mix adds up to ' + S.sommaMix.toFixed(0) + '%, not 100: the revenue is split on what you typed, so the total does not match the ADR you set.</p>';
+    out.innerHTML = t;
+    profitSetCfg(sk, { scenario: { adr:a, occ:o, mix:m } });
+  };
+  ['pf-adr','pf-occ'].forEach(id => { const el = document.getElementById(id); if (el) el.addEventListener('input', disegnaSc); });
+  document.querySelectorAll('.pf-mix').forEach(i => i.addEventListener('input', disegnaSc));
+  disegnaSc();
+  /* toolbar */
+  const ap = document.getElementById('pf-apply');
+  if (ap && !ap.dataset.wired){
+    ap.dataset.wired = '1';
+    ap.addEventListener('click', () => {
+      const f = _pfYmd(document.getElementById('pf-from').value);
+      const t = _pfYmd(document.getElementById('pf-to').value);
+      if (f && t && t >= f){ PF_FROM = f; PF_TO = t; }
+      const c = document.getElementById('pf-cost').value;
+      profitSetCfg(CURRENT_STRUCT, { roomCost: (c === '' ? null : +c) });
+      renderProfit();
+    });
+  }
+}
+/* ===========================================================================
+   FORBICE DI PREZZO (price ladder)
+   Il Base Price nasce dalla MEDIANA DELL'ADR REALIZZATO: dentro quel numero
+   c'e' gia' il mix fra chi ha comprato presto a poco e chi ha comprato tardi a
+   tanto. E' quindi il prezzo che si vuole ottenere ALLA FINE, non quello da
+   caricare il primo giorno. Caricarlo piatto significa aprire dove storicamente
+   si chiudeva.
+   La forbice lo riporta al suo mestiere: il Base resta il CENTRO, e il prezzo
+   da caricare sale man mano che la notte si riempie. Base 100 su quattro camere
+   con forbice 10%: 90 con quattro libere, 110 sull'ultima. Vendendole tutte, la
+   media torna 100.
+   Tre scelte, decise insieme e scritte qui perche' non si perdano:
+     - si sale sulle CAMERE RIMASTE quella notte, non sui giorni all'arrivo;
+     - la forbice SOSTITUISCE, non si somma all'RMES: l'RMES muove il Base, la
+       forbice traduce il Base in prezzo da caricare. Niente doppio conteggio;
+     - il Base sta al CENTRO: vendendo tutto la media cade sul Base.
+   Una tipologia con UNA sola camera non ha forbice: si vende una volta sola,
+   quindi un prezzo solo. Enis, Nazionale e Porte Nuove sono tutte cosi'.
+   =========================================================================== */
+const FP_LADDER_KEY = 'rmes_price_ladder_v1';
+/* Spenta ovunque finche' non la si accende: cambia i prezzi da caricare, non e'
+   una cosa da far partire da sola. */
+function fpLadderPct(structKey, rt){
+  if (!structKey || !rt) return 0;
+  const inv = (CFG.structures[structKey] && CFG.structures[structKey].rooms) || {};
+  if (!(inv[rt] > 1)) return 0;              // una camera sola: niente forbice
+  try {
+    const raw = localStorage.getItem(FP_LADDER_KEY);
+    if (raw){
+      const obj = JSON.parse(raw) || {};
+      const v = obj[structKey] && obj[structKey][rt];
+      if (typeof v === 'number' && v >= 0 && v <= 50) return v;
+    }
+  } catch(e){}
+  return 0;
+}
+function fpSetLadderPct(structKey, rt, pct){
+  let obj = {};
+  try { const raw = localStorage.getItem(FP_LADDER_KEY); if (raw) obj = JSON.parse(raw) || {}; } catch(e){}
+  if (!obj[structKey]) obj[structKey] = {};
+  if (!pct) delete obj[structKey][rt]; else obj[structKey][rt] = pct;
+  try { localStorage.setItem(FP_LADDER_KEY, JSON.stringify(obj)); } catch(e){}
+}
+/* Il prezzo da caricare per una notte, dato il Base e quante camere sono gia'
+   vendute. Restituisce sempre un oggetto, anche a forbice spenta, cosi' chi
+   chiama non deve sapere se e' attiva. */
+function fpLadderPrice(structKey, rt, basePrice, soldRn){
+  const inv = (CFG.structures[structKey] && CFG.structures[structKey].rooms) || {};
+  const n = inv[rt] || 0;
+  const pct = fpLadderPct(structKey, rt);
+  const out = { price: basePrice, pct: pct, units: n, step: 0, steps: n,
+                sold: soldRn || 0, active: false };
+  if (!(basePrice > 0) || pct <= 0 || n <= 1) return out;
+  const x = pct / 100;
+  /* gradino = quante ne sono gia' andate, fermo all'ultimo */
+  const sold = Math.max(0, Math.min(n - 1, Math.round(soldRn || 0)));
+  const f = (n > 1) ? (sold / (n - 1)) : 0;   // 0 sulla prima, 1 sull'ultima
+  out.step = sold;
+  out.active = true;
+  out.price = basePrice * (1 - x + 2 * x * f);
+  return out;
+}
+/* Tutti i gradini della forbice, per mostrarli e per i test. */
+function fpLadderSteps(structKey, rt, basePrice){
+  const inv = (CFG.structures[structKey] && CFG.structures[structKey].rooms) || {};
+  const n = inv[rt] || 0;
+  const out = [];
+  for (let sold = 0; sold < Math.max(1, n); sold++){
+    out.push(fpLadderPrice(structKey, rt, basePrice, sold).price);
+  }
+  return out;
+}
 function fp_getFloor(structKey){
   /* Minimi ASSOLUTI, non prezzi commerciali: il livello sotto cui non si scende
      mai, qualunque cosa dicano i segnali. Presi dal p5 dello storico 2024+2025
@@ -12642,6 +12988,42 @@ function fp_renderFoundationConfigBox(structKey){
   h += '<label style="font-size:12px;color:var(--ink-2)" title="Used as guard-rail only when LY data for the target month is missing. Normally the Monthly Anchor (computed from last 2 years data) is used instead."><b style="color:#7a4f1c">Annual Anchor (fallback)</b>: <input type="number" id="fp-base-input" min="0" max="2000" step="10" style="width:80px;padding:6px 8px;border:1px solid #c4823b;border-radius:4px;font-family:\'DM Mono\',monospace;text-align:right;font-size:13px;background:#fef8ed"> €</label>';
   h += '<label style="font-size:12px;color:var(--ink-2)" title="The minimum for this property, same all year. It is the minimum of the LOWEST rate (long stay on the cheapest room type): on the base room type the applied floor is higher - see the figure next to this field. This is level 1 of the floor; level 2, Base minus 20% of that date, can sit higher."><b>Floor rate</b>: <input type="number" id="fp-floor-input" min="0" max="1000" step="5" style="width:80px;padding:6px 8px;border:1px solid var(--line);border-radius:4px;font-family:\'DM Mono\',monospace;text-align:right;font-size:13px"> €</label>';
   h += '<span id="fp-floor-applied" style="font-size:11px;color:var(--ink-3);font-family:\'DM Mono\',monospace"></span>';
+  /* FORBICE DI PREZZO — una riga per tipologia, solo dove ci sono piu' camere.
+     Il Base Price e' la mediana dell'ADR realizzato, quindi e' il prezzo che si
+     vuole ottenere alla fine, non quello da aprire. La forbice lo rimette al
+     centro e fa salire il prezzo man mano che la notte si riempie. */
+  (function(){
+    const inv = (CFG.structures[structKey] && CFG.structures[structKey].rooms) || {};
+    const multi = Object.keys(inv).filter(rt => inv[rt] > 1);
+    const singole = Object.keys(inv).filter(rt => inv[rt] === 1);
+    h += '<div style="flex-basis:100%;margin-top:10px;padding-top:10px;border-top:1px solid var(--line)">';
+    h += '<div style="font-size:12px;font-weight:700;color:#7a4f1c;margin-bottom:6px">Price ladder &mdash; the Base Price is the middle, not the opening price</div>';
+    if (!multi.length){
+      h += '<div style="font-size:11.5px;color:var(--ink-3)">Every room type here has a single unit, so there is nothing to ladder: one unit sells once, at one price.</div>';
+    } else {
+      h += '<div style="display:flex;flex-wrap:wrap;gap:14px;align-items:flex-start">';
+      for (const rt of multi){
+        const cur = fpLadderPct(structKey, rt);
+        const sel3 = v => (cur === v) ? ' selected' : '';
+        h += '<label style="font-size:12px;color:var(--ink-2)">' + escapeHtml(rt)
+           + ' <span style="color:var(--ink-3)">&times;' + inv[rt] + '</span>: '
+           + '<select class="fp-ladder-sel" data-rt="' + escapeHtml(rt) + '" '
+           + 'style="font-size:12px;font-family:inherit;padding:4px 6px;border:1px solid var(--line);border-radius:4px;background:var(--bg-1)">'
+           + '<option value="0"' + sel3(0) + '>off</option>'
+           + '<option value="10"' + sel3(10) + '>&plusmn;10%</option>'
+           + '<option value="20"' + sel3(20) + '>&plusmn;20%</option>'
+           + '</select>'
+           + ' <span class="fp-ladder-preview" data-rt="' + escapeHtml(rt) + '" style="font-size:11px;color:var(--ink-3);font-family:\'DM Mono\',monospace"></span>'
+           + '</label>';
+      }
+      h += '</div>';
+      if (singole.length){
+        h += '<div style="font-size:11px;color:var(--ink-3);margin-top:6px">No ladder on '
+           + singole.map(escapeHtml).join(', ') + ': a single unit sells once, at one price.</div>';
+      }
+    }
+    h += '</div>';
+  })();
   /* I TRE PEZZI DEL MARKUP, come sono impostati su Beddy: ricarico del canale,
      campagna e member deal. Prima si scriveva direttamente il risultato (13%,
      17%): giusto come numero ma opaco, e per cambiarlo bisognava rifare il
@@ -12743,6 +13125,41 @@ function fp_renderFoundationConfigBox(structKey){
   }
   document.getElementById('fp-base-input').value = fp_getBasePrice(structKey);
   document.getElementById('fp-floor-input').value = fp_getFloor(structKey);
+  /* FORBICE: salvataggio immediato e anteprima dei gradini accanto al selettore.
+     L'anteprima usa il Base di oggi sulla baseRT, cosi' si vedono euro veri
+     invece di percentuali astratte. */
+  (function(){
+    const sels = document.querySelectorAll('.fp-ladder-sel');
+    if (!sels.length) return;
+    const baseOggi = (() => {
+      try {
+        const v = newrmesCalculateBasePriceVerbose(structKey, fp_isoDate(new Date(TODAY)));
+        return (v && v.finalBase > 0) ? v.finalBase : 0;
+      } catch(e){ return 0; }
+    })();
+    const disegna = (rt) => {
+      const sp = document.querySelector('.fp-ladder-preview[data-rt="' + (window.CSS && CSS.escape ? CSS.escape(rt) : rt) + '"]');
+      if (!sp) return;
+      const pct = fpLadderPct(structKey, rt);
+      if (!pct || !baseOggi){ sp.textContent = ''; return; }
+      const st = fpLadderSteps(structKey, rt, baseOggi);
+      sp.textContent = st.map(p => Math.round(p)).join(' → ') + ' €';
+      sp.title = 'Base ' + Math.round(baseOggi) + ' € today on the base room type. '
+               + 'The first figure is the price with every unit still free, the last is the price on the final unit. '
+               + 'Selling them all, the average lands back on the Base.';
+    };
+    sels.forEach(s => {
+      const rt = s.dataset.rt;
+      disegna(rt);
+      if (s.dataset.wired) return;
+      s.dataset.wired = '1';
+      s.addEventListener('change', () => {
+        fpSetLadderPct(structKey, rt, parseInt(s.value, 10) || 0);
+        disegna(rt);
+        try { if (typeof renderSellStrategy === 'function' && CURRENT_STRUCT) renderSellStrategy(CURRENT_STRUCT); } catch(e){}
+      });
+    });
+  })();
   /* Accanto al campo: il floor che viene DAVVERO applicato.
      L'unica cosa che serve sapere mentre si cambia il numero: quello scritto
      nel campo e' il minimo della tariffa piu' BASSA (soggiorno prolungato),
@@ -22312,6 +22729,9 @@ function renderAll(){
   // La sezione Airbnb e' nascosta (display:none): non va mai disegnata.
   if (CURRENT_TAB === 'checks' && typeof renderCheckUpdates === 'function'){
     try { renderCheckUpdates(); } catch(e){ console.error('renderCheckUpdates', e); }
+  }
+  if (CURRENT_TAB === 'profit' && typeof renderProfit === 'function'){
+    try { renderProfit(); } catch(e){ console.error('renderProfit', e); }
   }
   try { renderClosedYears(CURRENT_STRUCT); } catch(e){ console.error('[Overview] closed years', e); }
   if (typeof _ovEnsureGrossBadge === 'function'){ try { _ovEnsureGrossBadge(); } catch(e){} }
