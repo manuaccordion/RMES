@@ -22,7 +22,7 @@
    "sto guardando il codice nuovo o quello in cache?". Si legge nel pannello
    di sincronizzazione (clic sul chip in alto) alla voce "Code version".
    DA AGGIORNARE a ogni modifica di engine.js. */
-const ENGINE_BUILD = '2026-12-10d · Profit: confronto con l anno scorso a parita di giorni, con il verdetto in chiaro';
+const ENGINE_BUILD = '2026-12-10e · Sell Strategy: sotto il suggerito compare il prezzo da caricare oggi';
 const RMES_CLOUD = (function(){
   // Chiavi localStorage da sincronizzare (decisioni + config).
   const SYNC_KEYS = [
@@ -15441,7 +15441,34 @@ function renderSellStrategy(sel){
         const _vTip = (_verdict ? ('\n\n' + _vHead + '\n' + _verdict.txt) : '') + _shTip;
         const _vMark = ((_verdict && _verdict.tone === 'warn') || _stuckHigh)
           ? '<span style="color:#b0332f;font-weight:700">\u00b7</span>' : '';
-        return `<td class="cell-mono" data-rmes-struct="${sel}" data-rmes-rt="${escapeHtml(baseRTKey)}" data-rmes-date="${fpDateISO}" style="background:${bgCol};cursor:pointer;text-align:center;color:${textCol};font-weight:700" ${_tip(cellTip + _suppTip + _vTip)}>${_vMark}${arrow}${targetOnBaseRounded}${acceptBtn}</td>`;
+        /* IL PREZZO DA CARICARE OGGI.
+           Il numero grande e' il suggerito: il prezzo che si vuole ottenere IN
+           MEDIA su quella notte. Con la forbice accesa quello da mettere adesso
+           e' un altro, e dipende da quante camere restano libere. Senza questa
+           riga si rischiava di caricare il prezzo medio come prezzo di apertura,
+           che e' esattamente l'errore che la forbice serve a evitare.
+           Il ✓ continua ad accettare il SUGGERITO: la forbice non cambia
+           l'obiettivo, cambia come ci si arriva. */
+        let _loadLine = '';
+        const _lad = fpLadderPct(sel, baseRTKey);
+        if (_lad > 0){
+          let _soldN = 0;
+          try {
+            const _ix = fcstDayIndex(sel);
+            const _DD = (_ix.byRt[baseRTKey] || {})[r.ymd];
+            _soldN = _DD ? _DD.rn : 0;
+          } catch(err){}
+          const _nTot = ((CFG.structures[sel] || {}).rooms || {})[baseRTKey] || 0;
+          const _LL = fpLadderPrice(sel, baseRTKey, targetOnBaseRounded, _soldN);
+          const _free = Math.max(0, _nTot - Math.round(_soldN));
+          if (_LL.active){
+            _loadLine = `<div style="font-size:10.5px;font-weight:700;color:#7a4f1c;margin-top:1px" title="${escapeHtml(
+                'Load this today: ' + _free + ' of ' + _nTot + ' still free, step ' + (_LL.step+1) + ' of ' + _nTot
+                + ' on a ±' + _lad + '% ladder.\nThe big figure above is the average you are aiming for; this is what to put on sale now.'
+                + '\nThe whole ladder: ' + fpLadderSteps(sel, baseRTKey, targetOnBaseRounded).map(p=>Math.round(p)).join(' → ') + ' €')}">load ${Math.round(_LL.price)}</div>`;
+          }
+        }
+        return `<td class="cell-mono" data-rmes-struct="${sel}" data-rmes-rt="${escapeHtml(baseRTKey)}" data-rmes-date="${fpDateISO}" style="background:${bgCol};cursor:pointer;text-align:center;color:${textCol};font-weight:700" ${_tip(cellTip + _suppTip + _vTip)}>${_vMark}${arrow}${targetOnBaseRounded}${acceptBtn}${_loadLine}</td>`;
       })();
     /* L'evidenziazione delle righe per pickup recente e' stata rimossa: con i
        colori sull'eta' dell'ultima vendita e sullo scarto dei supplementi erano
