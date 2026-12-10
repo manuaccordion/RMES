@@ -230,6 +230,21 @@ main{margin-left:212px;max-width:none;padding:24px 30px;min-height:60vh}
 table.data{width:100%;border-collapse:collapse;font-size:13px;font-variant-numeric:tabular-nums}
 table.data th,table.data td{padding:9px 12px;text-align:right;border-bottom:1px solid var(--line);white-space:nowrap}
 table.data th:first-child,table.data td:first-child{text-align:left}
+/* QUICK ANSWERS — e' una table.data, ma dentro ci sta del testo, non dei numeri.
+   La regola qui sopra allinea a destra e vieta l'a capo (white-space:nowrap):
+   giusto per una colonna di euro, disastroso per una risposta lunga, che
+   diventava una riga sola allineata a destra e usciva dallo schermo. Le
+   risposte c'erano, ma si vedeva solo lo spazio vuoto alla loro sinistra. */
+#qa-table td{text-align:left;white-space:normal;vertical-align:top;line-height:1.55}
+#qa-table td.qa-q{width:34%;font-weight:600;color:var(--ink);padding-right:20px}
+#qa-table td.qa-a{color:var(--ink-2);font-size:12.5px}
+@media (max-width:760px){
+  /* su schermo stretto le due colonne diventano due righe */
+  #qa-table,#qa-table tbody,#qa-table tr,#qa-table td{display:block;width:auto}
+  #qa-table tr{border-bottom:1px solid var(--line);padding:6px 0}
+  #qa-table td{border-bottom:none;padding:2px 0}
+  #qa-table td.qa-q{width:auto;padding-right:0}
+}
 table.data thead th{
   background:var(--surface-2);
   font-weight:600;font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:var(--ink-2);
@@ -2421,9 +2436,9 @@ table.data.sell-table .sell-drill{
         <tr class="qa-row"><td class="qa-q">How is the suggested price calculated?</td><td class="qa-a"><b>Base Price &times; signal &times; last&#8209;minute &times; event</b>, and never below the floor. It always starts from the <b>Base Price</b>, never from the price you have loaded &mdash; otherwise accepting a suggestion would raise the starting point and the engine would chase itself; the loaded price only measures the distance. The <b>signal</b> is your pickup of the last 7 days, held back where market or AirDNA disagree, and it is the only part that can move the price. Then the last&#8209;minute discount if you set one, and the event weight you gave that date. The <b>floor</b> has the last word. <a href="#instr-rmes" class="qa-link">open</a></td></tr>
         <tr class="qa-row"><td class="qa-q">How is the forecast calculated?</td><td class="qa-a">Night by night and room type by room type, then added into months &mdash; rebuilt every time you open the dashboard, with no button to press. For each future night: <b>rooms already sold, minus the share that will cancel</b> (measured on your own history, by distance from arrival: 99% survive at 7 days, 79% at 90), <b>plus the rooms a night like that still sells from here</b> (same weekday, same distance, from the last 90 days and from the same month last year, blended). Capped at 98% of the property, and a month is never forecast below what is already on the books. <a href="#instr-otb" class="qa-link">open</a></td></tr>
         <tr class="qa-row"><td class="qa-q">How much can the price move in one day?</td><td class="qa-a">5% at most. The engine smooths its own movement, so a date cannot jump: it walks towards the target a step a day. <a href="#instr-rmes" class="qa-link">open</a></td></tr>
-        <tr class="qa-row"><td class="qa-q">How far can it go in total?</td><td class="qa-a">30% away from the Base Price, in either direction. That is the cap per property, configurable in the RMES tab. <a href="#instr-rmes" class="qa-link">open</a></td></tr>
+        <tr class="qa-row"><td class="qa-q">How far can it go in total?</td><td class="qa-a">There is no longer a corridor around the Base Price. Each signal is bounded on its own before it enters, the combined signal cannot exceed &plusmn;50%, and the <b>floor</b> is the only hard limit. In practice the suggestion stays well inside that: on a 120-day range it moves between &minus;15% and +1% of the Base. The corridor was removed because it cut, silently, legitimate combinations of signal, last-minute and event. <a href="#instr-rmes" class="qa-link">open</a></td></tr>
         <tr class="qa-row"><td class="qa-q">What can never be broken?</td><td class="qa-a">The Floor. No calculation ever goes below it. <a href="#instr-sell" class="qa-link">open</a></td></tr>
-        <tr class="qa-row"><td class="qa-q">What exactly is the Floor?</td><td class="qa-a">The figure you type is the <b>absolute minimum</b>: the lowest price anyone can pay &mdash; not the flexible rate, but the cheapest on offer, long stay in the cheapest room. Nobody ever pays less. On top of it sits a second level: <b>Base &minus; 20%</b> for that date, so the engine never goes further below the structural price. <a href="#instr-sell" class="qa-link">open</a></td></tr>
+        <tr class="qa-row"><td class="qa-q">What exactly is the Floor?</td><td class="qa-a">The figure you type is the <b>absolute minimum</b>: the lowest price anyone can pay &mdash; not the flexible rate, but the cheapest on offer, long stay in the cheapest room. Nobody ever pays less, and it is the one limit no calculation can cross. <a href="#instr-sell" class="qa-link">open</a></td></tr>
         <tr class="qa-row"><td class="qa-q">The Sell Strategy table keeps jumping</td><td class="qa-a">It should not any more. The table is drawn in one go, and an update from the cloud waits until you stop hovering or typing. If it still moves, open <b>Sync Diagnostics</b> from the cloud chip and watch <b>Redraws from sync</b> &mdash; and check <b>Code version</b> is today’s, or hard-reload with Ctrl+Shift+R. <a href="#instr-sell" class="qa-link">open</a></td></tr>
         <tr class="qa-row"><td class="qa-q">How do I change the Floor rate?</td><td class="qa-a">RMES tab &rarr; pick the property &rarr; <b>Floor rate</b> &rarr; <b>&#8635; Recompute Base Price</b>. The message under the button says whether it was also shared with the other browsers. Each property keeps its own figure. <a href="#instr-rmes" class="qa-link">open</a></td></tr>
         <tr class="qa-row"><td class="qa-q">I set the Floor and the old number came back</td><td class="qa-a">It means the save did not reach the cloud and the shared state put the previous figure back. Now the figure stays, and the red message under the button names the reason &mdash; click the <b>cloud chip</b> in the header for the details. <a href="#instr-rmes" class="qa-link">open</a></td></tr>
