@@ -22,7 +22,7 @@
    "sto guardando il codice nuovo o quello in cache?". Si legge nel pannello
    di sincronizzazione (clic sul chip in alto) alla voce "Code version".
    DA AGGIORNARE a ogni modifica di engine.js. */
-const ENGINE_BUILD = '2026-12-10b · tab Profit: commissioni e costo camera, con scenari sul mix. Forbice agganciata a Export Pricing';
+const ENGINE_BUILD = '2026-12-10c · tab Profit: si apre davvero, e il periodo e sempre un anno intero';
 const RMES_CLOUD = (function(){
   // Chiavi localStorage da sincronizzare (decisioni + config).
   const SYNC_KEYS = [
@@ -10940,12 +10940,30 @@ function renderProfit(){
   const host = document.getElementById('pf-actual');
   if (!host) return;
   const sk = CURRENT_STRUCT;
-  /* periodo di default: l'anno in corso */
+  /* Il periodo e' sempre un ANNO INTERO: gli obiettivi di tariffa, occupazione
+     e mix sono annuali, e su un pezzo d'anno la proiezione a 365 giorni non
+     vuol dire niente. Due date libere invitavano a sbagliare. */
   if (!PF_FROM){ const y = new Date(TODAY).getFullYear(); PF_FROM = y*10000+101; PF_TO = y*10000+1231; }
-  const fi = document.getElementById('pf-from'), ti = document.getElementById('pf-to'),
-        ci = document.getElementById('pf-cost');
-  if (fi && !fi.value) fi.value = _pfIso(PF_FROM);
-  if (ti && !ti.value) ti.value = _pfIso(PF_TO);
+  const yi = document.getElementById('pf-year'), ci = document.getElementById('pf-cost');
+  if (yi){
+    /* gli anni che i dati coprono davvero, piu' quello in corso */
+    const anni = new Set([new Date(TODAY).getFullYear()]);
+    for (const b of BOOKINGS){ const k = (b.stayYmds||[])[0]; if (k) anni.add(Math.floor(k/10000)); }
+    const lista = [...anni].sort();
+    const atteso = lista.join(',');
+    if (yi.dataset.anni !== atteso){
+      yi.dataset.anni = atteso;
+      yi.innerHTML = lista.map(a => '<option value="' + a + '">' + a + '</option>').join('');
+    }
+    yi.value = String(Math.floor(PF_FROM/10000));
+    if (!yi.dataset.wired){
+      yi.dataset.wired = '1';
+      yi.addEventListener('change', () => {
+        const a = parseInt(yi.value, 10);
+        if (a > 2000){ PF_FROM = a*10000+101; PF_TO = a*10000+1231; renderProfit(); }
+      });
+    }
+  }
   const cfg = profitCfg(sk);
   if (ci) ci.value = (cfg.roomCost != null) ? cfg.roomCost : '';
   const A = profitActual(sk, PF_FROM, PF_TO);
@@ -11046,9 +11064,6 @@ function renderProfit(){
   if (ap && !ap.dataset.wired){
     ap.dataset.wired = '1';
     ap.addEventListener('click', () => {
-      const f = _pfYmd(document.getElementById('pf-from').value);
-      const t = _pfYmd(document.getElementById('pf-to').value);
-      if (f && t && t >= f){ PF_FROM = f; PF_TO = t; }
       const c = document.getElementById('pf-cost').value;
       profitSetCfg(CURRENT_STRUCT, { roomCost: (c === '' ? null : +c) });
       renderProfit();
@@ -23847,6 +23862,12 @@ function setTab(name){
   }
   if (name === 'checks' && typeof renderCheckUpdates === 'function'){
     try { renderCheckUpdates(); } catch(e){ console.error('renderCheckUpdates', e); }
+  }
+  /* Senza questa riga la tab Profit si apriva e restava vuota: il pannello e'
+     markup statico, ma le due tabelle le disegna renderProfit, che nessuno
+     chiamava al cambio tab. */
+  if (name === 'profit' && typeof renderProfit === 'function'){
+    try { renderProfit(); } catch(e){ console.error('renderProfit', e); }
   }
 
   if (typeof updateNotesBadge === 'function') updateNotesBadge();
