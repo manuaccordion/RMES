@@ -22,7 +22,7 @@
    "sto guardando il codice nuovo o quello in cache?". Si legge nel pannello
    di sincronizzazione (clic sul chip in alto) alla voce "Code version".
    DA AGGIORNARE a ogni modifica di engine.js. */
-const ENGINE_BUILD = '2026-12-10f · Overview: intestazione Final LY dinamica, Pasqua solo sulla previsione';
+const ENGINE_BUILD = '2026-12-16b · Forbice centrata sull occupazione attesa e su tutta la struttura; oltre l orizzonte il prezzo reagisce alle vendite vere';
 const RMES_CLOUD = (function(){
   // Chiavi localStorage da sincronizzare (decisioni + config).
   const SYNC_KEYS = [
@@ -5717,7 +5717,7 @@ function _getPaceAggBoth(){
   _PACE_AGG_BOTH_CACHE = byStayMonth;
   return byStayMonth;
 }
-function _invalidatePaceAggCache(){ _PACE_AGG_BOTH_CACHE = null; if (typeof _APD_CACHE !== 'undefined') _APD_CACHE = {}; if (typeof _EXP_SUPP_AGG_CACHE !== 'undefined') _EXP_SUPP_AGG_CACHE = {}; if (typeof _ANCHOR_LY_CACHE !== 'undefined') _ANCHOR_LY_CACHE = {}; if (typeof _MONTHLY_ANCHOR_CACHE !== 'undefined') _MONTHLY_ANCHOR_CACHE = {}; if (typeof _BOOKING_CURVE_CACHE !== 'undefined') _BOOKING_CURVE_CACHE = {}; if (typeof _FORECAST_CACHE !== 'undefined') _FORECAST_CACHE = {}; if (typeof _FCST_DAY_IDX !== 'undefined') _FCST_DAY_IDX = {}; if (typeof _FCST_GROWTH !== 'undefined') _FCST_GROWTH = {}; if (typeof _FCST_SURV !== 'undefined') _FCST_SURV = {}; if (typeof _LAST_SOLD_CACHE !== 'undefined') _LAST_SOLD_CACHE = {}; if (typeof _DATA_LAST_BOOK !== 'undefined') _DATA_LAST_BOOK = null; if (typeof _CAP_HORIZON_CACHE !== 'undefined') _CAP_HORIZON_CACHE = {}; if (typeof _NR_DISCOUNT_CACHE !== 'undefined') _NR_DISCOUNT_CACHE = {}; if (typeof _MK_MEASURED_CACHE !== 'undefined') _MK_MEASURED_CACHE = {}; if (typeof _SUPP_MEASURED_CACHE !== 'undefined') _SUPP_MEASURED_CACHE = {}; }
+function _invalidatePaceAggCache(){ _PACE_AGG_BOTH_CACHE = null; if (typeof _APD_CACHE !== 'undefined') _APD_CACHE = {}; if (typeof _EXP_SUPP_AGG_CACHE !== 'undefined') _EXP_SUPP_AGG_CACHE = {}; if (typeof _ANCHOR_LY_CACHE !== 'undefined') _ANCHOR_LY_CACHE = {}; if (typeof _MONTHLY_ANCHOR_CACHE !== 'undefined') _MONTHLY_ANCHOR_CACHE = {}; if (typeof _BOOKING_CURVE_CACHE !== 'undefined') _BOOKING_CURVE_CACHE = {}; if (typeof _FORECAST_CACHE !== 'undefined') _FORECAST_CACHE = {}; if (typeof _FCST_DAY_IDX !== 'undefined') _FCST_DAY_IDX = {}; if (typeof _FCST_GROWTH !== 'undefined') _FCST_GROWTH = {}; if (typeof _FCST_SURV !== 'undefined') _FCST_SURV = {}; if (typeof _LAST_SOLD_CACHE !== 'undefined') _LAST_SOLD_CACHE = {}; if (typeof _DATA_LAST_BOOK !== 'undefined') _DATA_LAST_BOOK = null; if (typeof _CAP_HORIZON_CACHE !== 'undefined') _CAP_HORIZON_CACHE = {}; if (typeof _NR_DISCOUNT_CACHE !== 'undefined') _NR_DISCOUNT_CACHE = {}; if (typeof _MK_MEASURED_CACHE !== 'undefined') _MK_MEASURED_CACHE = {}; if (typeof _SUPP_MEASURED_CACHE !== 'undefined') _SUPP_MEASURED_CACHE = {}; if (typeof _FP_EXPSOLD_CACHE !== 'undefined') _FP_EXPSOLD_CACHE = {}; }
 /* ============================================================
    computeRMESPriceMap(sel, startYmd, rangeDays)
    ============================================================
@@ -5830,6 +5830,29 @@ const RMES_SIG_KEY = 'rmes_signals_v2';
    e viene ignorato dal limite giornaliero (snapshot corrotto o di altro formato). */
 const SMOOTH_MAX_PREV_DEV = 0.60;
 const RMES_SIG_DEFAULT = {
+  /* OLTRE L'ORIZZONTE DI VENDITA — il confronto cumulativo.
+     Fuori dall'orizzonte il segnale pickup non puo' dire nulla: guarda sette
+     giorni di prenotazioni recenti, e a nove mesi di distanza quella finestra
+     e' vuota quasi sempre. Non perche' non stia succedendo niente, ma perche'
+     la cosa interessante e' successa prima.
+     A quella distanza la domanda giusta e' un'altra: quante camere ho gia'
+     venduto per quella notte, contro quante ne avevo vendute allo STESSO
+     ANTICIPO l'anno scorso. Il 16/09/2027 su Palazzo Alfani aveva due camere
+     vendute a 274 giorni mentre un anno prima, allo stesso anticipo, erano
+     zero: e' il segnale piu' forte che esista a quella distanza, e il motore
+     non lo guardava.
+     Il silenzio resta silenzio: se non ho venduto niente e nemmeno l'anno
+     scorso avevo venduto, non c'e' notizia e il prezzo non si muove. La
+     calma a nove mesi e' la normalita', non un segnale. */
+  farAhead: {
+    on: true,
+    /* La differenza si misura sulle camere che quella notte ci si aspetta di
+       vendere, non in percentuale sul valore dell'anno scorso: due contro zero
+       darebbe una percentuale infinita, due contro nove dice che sei avanti di
+       un quinto di notte. */
+    devFull: 0.10,     // spinta massima quando la differenza vale un'intera occupazione attesa
+    maxDev: 0.10       // tetto comunque, perche' lontano si corregge piano
+  },
   pickup: {
     on: true,
     /* FINESTRA DI 7 GIORNI, ovunque.
@@ -6865,34 +6888,80 @@ function computeRMESPriceMap(sel, startYmd, rangeDays){
     // il gap di mercato serve gia' dentro il segnale pickup (caso "ferma e cara")
     _mktGapForPickup = (_D_myBeddy != null && _D_compsetBeddy != null && _D_compsetBeddy > 0)
       ? (_D_myBeddy / _D_compsetBeddy - 1) : null;
-    const _sigA = _inHorizon ? _signalPickup(r, _sigBaseRT)
-                             : { on:true, dev:0, n:0, good:0, goodLy:null, share:null, quality:null,
-                                 stlyRatio:null, stlyState:'out of horizon',
-                                 notes:['the date is ' + _leadRmes + ' days away, beyond the ' + _horizon + '-day selling horizon'] };
-    /* FUORI ORIZZONTE: il prezzo non si muove, ed e' giusto. Ma se allo STESSO
-       anticipo l'anno scorso quella notte aveva gia' camere vendute e oggi e'
-       a zero, la calma non e' normale e vale la pena dirlo. Non muove il
-       prezzo: solo un avviso. Capita di rado (2-8% delle date lontane), quindi
-       quando compare significa qualcosa. */
-    let _farQuiet = null;
-    if (!_inHorizon && (r.curRn || 0) === 0){
+    /* QUANTE CAMERE ERANO VENDUTE ALLO STESSO ANTICIPO L'ANNO SCORSO.
+       Serve sia all'avviso di calma sia, adesso, al segnale vero. */
+    const _lyOtbAtLead = () => {
       try {
         const lyYmd = ymd(addDays(ymdToDate(r.ymd), -364));
-        const lyIdx = (typeof _stlyOtbAtLead === 'function') ? null : null;
-        let lyOtb = 0;
+        let n = 0;
         const keys = (typeof structKeysFor === 'function') ? new Set(structKeysFor(sel)) : new Set([sel]);
         const list = (_BOOKINGS_BY_STRUCT && _BOOKINGS_BY_STRUCT[sel]) || BOOKINGS;
-        const useIdx = !!_BOOKINGS_BY_STRUCT;
+        const useIdx = !!(_BOOKINGS_BY_STRUCT && _BOOKINGS_BY_STRUCT[sel]);
         for (let i=0;i<list.length;i++){
           const b = list[i];
-          if (b.cancelled || !b.stayYmds) continue;
+          if (b.cancelled || b.virtualRoom || !b.stayYmds) continue;
           if (!useIdx && !keys.has(b.struct)) continue;
           if (b.stayYmds.indexOf(lyYmd) < 0) continue;
           const lead = Math.round((ymdToDate(lyYmd) - ymdToDate(b.bookYmd)) / 86400000);
-          if (lead >= _leadRmes) lyOtb++;
+          if (lead >= _leadRmes) n++;
         }
-        if (lyOtb > 0) _farQuiet = { lyOtb, lead: _leadRmes };
-      } catch(e){}
+        return n;
+      } catch(e){ return 0; }
+    };
+
+    /* OLTRE L'ORIZZONTE il pickup e' cieco: guarda sette giorni di
+       prenotazioni recenti, e a nove mesi quella finestra e' vuota quasi
+       sempre. Quindi la' parla il confronto cumulativo. Se pero' qualcosa e'
+       entrato davvero in questi giorni, il pickup ha la precedenza: e' la
+       notizia piu' fresca, e sommare i due conterebbe due volte la stessa
+       prenotazione. */
+    let _farInfo = null;
+    let _sigA;
+    if (_inHorizon){
+      _sigA = _signalPickup(r, _sigBaseRT);
+    } else {
+      const _pk = _signalPickup(r, _sigBaseRT);
+      const _oggiRn = fpSoldRnOnDate(sel, r.ymd);
+      const _lyRn = _lyOtbAtLead();
+      const _fa = _SIGC.farAhead || { on:false };
+      _farInfo = { on: !!_fa.on, lead: _leadRmes, horizon: _horizon,
+                   nowRn: _oggiRn, lyRn: _lyRn, exp: null, dev: 0, used: null };
+      let _farDev = 0;
+      if (_fa.on && (_oggiRn > 0 || _lyRn > 0)){
+        const _e = fpExpectedSoldRn(sel, r.ymd);
+        _farInfo.exp = _e.exp;
+        const _scala = (_e.exp != null && _e.exp > 0) ? _e.exp : Math.max(1, fpLadderUnits(sel));
+        const _q = Math.max(-1, Math.min(1, (_oggiRn - _lyRn) / _scala));
+        const _tetto = +_fa.maxDev || 0.10;
+        _farDev = Math.max(-_tetto, Math.min(_tetto, _q * (+_fa.devFull || 0.10)));
+        _farInfo.dev = _farDev;
+      }
+      if (_pk.dev !== 0){
+        _sigA = _pk; _farInfo.used = 'pickup';
+        _sigA.notes = (_sigA.notes || []).concat(
+          ['beyond the ' + _horizon + '-day horizon, but bookings came in this week so pickup speaks']);
+      } else if (_farDev !== 0){
+        _sigA = { on:true, dev:_farDev, n:_oggiRn, good:_oggiRn, goodLy:_lyRn, share:null,
+                  quality:null, stlyRatio:null, stlyState:'far ahead',
+                  notes:[_oggiRn + ' rooms sold for this night against ' + _lyRn
+                         + ' at the same lead last year, on an expected ' + (_farInfo.exp != null ? _farInfo.exp : '?')
+                         + ' — ' + _leadRmes + ' days out, beyond the ' + _horizon + '-day horizon'] };
+        _farInfo.used = 'farAhead';
+      } else {
+        _sigA = { on:true, dev:0, n:_oggiRn, good:0, goodLy:_lyRn, share:null, quality:null,
+                  stlyRatio:null, stlyState:'out of horizon',
+                  notes:['the date is ' + _leadRmes + ' days away, beyond the ' + _horizon
+                         + '-day selling horizon, and nothing is sold here or was a year ago'] };
+        _farInfo.used = 'quiet';
+      }
+    }
+    /* L'avviso di calma resta: nulla venduto oggi, qualcosa l'anno scorso.
+       Ora quel caso muove anche il prezzo, ma l'avviso serve lo stesso perche'
+       dice in una riga PERCHE' si e' mosso. */
+    let _farQuiet = null;
+    if (!_inHorizon && (r.curRn || 0) === 0){
+      const lyOtb = _farInfo ? _farInfo.lyRn : 0;
+      if (lyOtb > 0) _farQuiet = { lyOtb, lead: _leadRmes };
     }
     /* ===== IL PICKUP E' L'UNICO MOTORE =====
        Mercato e AirDNA NON sommano e NON sottraggono: sono guard-rail, cioe'
@@ -7008,7 +7077,7 @@ function computeRMESPriceMap(sel, startYmd, rangeDays){
        blocco: senza, il display dovrebbe dedurlo dal flag "blocked" e ogni
        cambio alla catena lo farebbe mentire in silenzio. */
     const _sigDbg = { A: _sigA, market: _mktInfo, airdna: _adInfo, nrDiscount: _nrDisc,
-                      horizon: _horizon, lead: _leadRmes, inHorizon: _inHorizon, farQuiet: _farQuiet,
+                      horizon: _horizon, lead: _leadRmes, inHorizon: _inHorizon, farQuiet: _farQuiet, farAhead: _farInfo,
                       devAfterMarket: _devAfterMarket,
                       totDev: _totDev, totDevApplied: _totDevSmoothed, smoothing: _smoothInfo };
     const _capStruct = (typeof getRmesCap === 'function') ? getRmesCap(sel) : 0.25;
@@ -7021,7 +7090,11 @@ function computeRMESPriceMap(sel, startYmd, rangeDays){
       const budget_rt = budget_mult; // Budget struttura
       // Ogni tipologia ha il SUO segnale di pickup: se le prenotazioni sono
       // entrate su un'altra camera, questa non deve alzare il prezzo.
-      const _sigA_rt = _inHorizon ? _signalPickup(r, rt) : { dev: 0 };
+      /* Fuori orizzonte il confronto cumulativo e' un fatto della STRUTTURA
+         (quante camere sono vendute quella notte in tutto), non della singola
+         tipologia: si applica uguale a tutte. Senza questa riga ogni tipologia
+         tornava a dev 0 e il segnale nuovo spariva appena sotto. */
+      const _sigA_rt = _inHorizon ? _signalPickup(r, rt) : { dev: _sigA.dev };
       let _devRt = _sigA_rt.dev;                 // solo il pickup muove
       if (_mk.on && _mktInfo.gap != null){
         const bandRt = +_mk.band || 0.20;
@@ -8221,7 +8294,19 @@ function renderPriceChain(){
     h += '<td style="padding:5px 8px;white-space:nowrap;border-bottom:1px solid #f0eee9;font-family:\'DM Mono\',monospace;font-size:11.5px">'
        + pad2(r.d.getDate()) + '/' + pad2(r.d.getMonth()+1) + ' <span style="color:#999">' + DOW[r.d.getDay()] + '</span></td>';
     if (!sel) h += '<td style="padding:5px 8px;border-bottom:1px solid #f0eee9;font-size:11px;color:#666">' + escapeHtml(r.label) + '</td>';
-    h += td(r.lead + 'd', inH === false ? 'Beyond the ' + sg.horizon + '-day selling horizon: the RMES stays out and the Base Price stands.' : '',
+    const _fa = sg ? (sg.farAhead || null) : null;
+    h += td(r.lead + 'd',
+            inH === false
+              ? ('Beyond the ' + sg.horizon + '-day selling horizon, where the 7-day pickup window is blind.'
+                 + (_fa
+                    ? ('\nSo the cumulative comparison speaks instead: ' + _fa.nowRn + ' rooms sold for this night against '
+                       + _fa.lyRn + ' at the same lead a year ago'
+                       + (_fa.exp != null ? ', on an expected ' + _fa.exp : '') + '.'
+                       + '\n' + (_fa.used === 'farAhead' ? 'That is what moved the price here.'
+                                 : _fa.used === 'pickup' ? 'Bookings also came in this week, so pickup had the final word.'
+                                 : 'Nothing sold here and nothing a year ago: silence this far out is normal, so the Base Price stands.'))
+                    : ''))
+              : '',
             inH === false ? 'color:#b0a89a' : '');
     h += td(eur(v.lyMedianADR), (v.lySetDesc || '') + (v.lySpecial ? '\nSpecial date: ' + v.lySpecial : ''));
     h += td(v.lyObs != null ? v.lyObs : '—', 'Bookings behind the median.', 'color:#999');
@@ -8248,7 +8333,12 @@ function renderPriceChain(){
     if (!sg){
       h += td('—','','color:#ccc') + td('—','','color:#ccc') + td('—','','color:#ccc') + td('—','','color:#ccc') + td('—','','color:#ccc');
     } else {
-      const aTip = inH === false ? 'Out of the selling horizon.'
+      const aTip = inH === false
+        ? ('Out of the selling horizon.'
+           + (_fa && _fa.used === 'farAhead'
+              ? ' Moved by the cumulative comparison: ' + _fa.nowRn + ' sold against ' + _fa.lyRn
+                + ' at the same lead last year, on an expected ' + (_fa.exp != null ? _fa.exp : '?') + '.'
+              : (_fa && _fa.used === 'pickup' ? ' Bookings came in this week, so pickup speaks even out here.' : '')))
         : (A && A.n ? (A.good != null ? A.good.toFixed(2) + ' good bookings on this room type' : '')
               + (A.pickupDays ? ' over ' + A.pickupDays + ' different day(s) → max push ' + Math.round((A.maxPush||0)*100) + '%' : '')
               + (A.goodLy != null ? '\nLast year at the same point: ' + A.goodLy.toFixed(2) : '')
@@ -8272,21 +8362,20 @@ function renderPriceChain(){
               'The price to load on Beddy.', 'border-left:2px solid #f0eae0;background:#fdfbf7');
       if (_ladderOn){
         const _rt = (CFG.structures[sel] || {}).baseRT;
-        const _n  = ((CFG.structures[sel] || {}).rooms || {})[_rt] || 0;
-        /* quante ne sono gia' andate quella notte su questa tipologia */
-        let _sold = 0;
-        try {
-          const _idx = fcstDayIndex(sel);
-          const _D = (_idx.byRt[_rt] || {})[r.ymd];
-          _sold = _D ? _D.rn : 0;
-        } catch(err){}
-        const _L = fpLadderPrice(sel, _rt, (e ? e.price : 0), _sold);
+        /* camere vendute quella notte in TUTTA la struttura */
+        const _sold = fpSoldRnOnDate(sel, r.ymd);
+        const _L = fpLadderForDate(sel, _rt, (e ? e.price : 0), r.ymd, _sold);
+        const _n = _L.units;
         const _libere = Math.max(0, _n - Math.round(_sold));
-        h += td(_L.price > 0 ? '<b>' + eur(_L.price) + '</b>' : '—',
-                _libere + ' of ' + _n + ' still free tonight — step ' + (_L.step + 1) + ' of ' + _n
-                + ' on a ±' + _L.pct + '% ladder.\nThe full ladder: '
-                + fpLadderSteps(sel, _rt, (e ? e.price : 0)).map(p => Math.round(p)).join(' → ') + ' €.'
-                + '\nSelling every room, the average lands back on the suggested price.',
+        h += td(_L.active ? '<b>' + eur(_L.price) + '</b>' : '—',
+                _L.active
+                  ? (_libere + ' of ' + _n + ' still free tonight — step ' + (_L.step + 1) + ' of ' + _n
+                     + ' on a ±' + _L.pct + '% ladder centred on ' + _L.exp + ' rooms, which is what a night'
+                     + ' like this usually sells.\nThe full ladder: '
+                     + fpLadderSteps(sel, _rt, (e ? e.price : 0), _L.exp).map(p => Math.round(p)).join(' → ') + ' €.'
+                     + '\nSell those ' + _L.exp + ' rooms and the average lands exactly on the suggested price;'
+                     + ' anything above is sold at a premium.')
+                  : 'No ladder on this night: ' + (_L.reason || 'expected occupancy unknown') + '.',
                 'border-left:2px solid #e8dcc8;background:#fdf8ef;color:#7a4f1c');
       }
     }
@@ -11166,25 +11255,42 @@ function renderProfit(){
    tanto. E' quindi il prezzo che si vuole ottenere ALLA FINE, non quello da
    caricare il primo giorno. Caricarlo piatto significa aprire dove storicamente
    si chiudeva.
-   La forbice lo riporta al suo mestiere: il Base resta il CENTRO, e il prezzo
-   da caricare sale man mano che la notte si riempie. Base 100 su quattro camere
-   con forbice 10%: 90 con quattro libere, 110 sull'ultima. Vendendole tutte, la
-   media torna 100.
+   La forbice lo riporta al suo mestiere: si apre sotto il Base e si sale man
+   mano che la notte si riempie, in modo che la MEDIA incassata cada sul Base.
    Tre scelte, decise insieme e scritte qui perche' non si perdano:
-     - si sale sulle CAMERE RIMASTE quella notte, non sui giorni all'arrivo;
+     - si sale sulle CAMERE VENDUTE quella notte, non sui giorni all'arrivo;
      - la forbice SOSTITUISCE, non si somma all'RMES: l'RMES muove il Base, la
        forbice traduce il Base in prezzo da caricare. Niente doppio conteggio;
-     - il Base sta al CENTRO: vendendo tutto la media cade sul Base.
-   Una tipologia con UNA sola camera non ha forbice: si vende una volta sola,
-   quindi un prezzo solo. Enis, Nazionale e Porte Nuove sono tutte cosi'.
+     - il centro e' l'OCCUPAZIONE ATTESA di quella notte, non il tutto esaurito.
+
+   PERCHE' IL CENTRO E' CAMBIATO. La prima versione metteva il Base esattamente
+   in mezzo all'inventario: su tre camere i gradini erano 263 / 292 / 321, e la
+   media tornava 292 SOLO vendendole tutte e tre. Ma una notte che chiude a due
+   camere su tre incassava (263+292)/2 = 277, quattordici euro sotto l'obiettivo;
+   a una camera sola, ventinove sotto. La forbice regalava soldi proprio sulle
+   notti che non si riempiono, cioe' quasi tutte. Adesso il centro e' il numero
+   di camere che quella notte si vende DI SOLITO (mediana delle notti
+   confrontabili, stesso mese e stesso giorno-settimana, due anni precedenti -
+   lo stesso insieme da cui esce il Base, cosi' prezzo e occupazione parlano
+   delle stesse notti). Con E camere attese: si apre a Base-x%, si arriva a
+   Base+x% sulla E-esima, e la media sulle prime E e' esattamente il Base.
+   Oltre E il prezzo continua a salire: quelle sono le camere di scarsita'.
+
+   PERCHE' GUARDA TUTTA LA STRUTTURA. Il gradino si alza sulle camere vendute
+   nell'INTERA struttura quella notte, non su quelle della singola tipologia.
+   Due motivi. Il primo: su Alfani, Deluxe e Junior Suite hanno una camera sola
+   e cosi' non avrebbero mai una forbice, restando piatte per sempre. Il
+   secondo: con nove camere i gradini sono fini, con tre sono grossolani - la
+   pressione di una notte e' un fatto della struttura, non di una tipologia.
    =========================================================================== */
 const FP_LADDER_KEY = 'rmes_price_ladder_v1';
 /* Spenta ovunque finche' non la si accende: cambia i prezzi da caricare, non e'
    una cosa da far partire da sola. */
 function fpLadderPct(structKey, rt){
   if (!structKey || !rt) return 0;
-  const inv = (CFG.structures[structKey] && CFG.structures[structKey].rooms) || {};
-  if (!(inv[rt] > 1)) return 0;              // una camera sola: niente forbice
+  /* Niente piu' sbarramento sulle tipologie da una camera: il gradino viene
+     dall'occupazione di tutta la struttura, quindi anche una singola Junior
+     Suite si muove insieme alla casa. */
   try {
     const raw = localStorage.getItem(FP_LADDER_KEY);
     if (raw){
@@ -11202,32 +11308,195 @@ function fpSetLadderPct(structKey, rt, pct){
   if (!pct) delete obj[structKey][rt]; else obj[structKey][rt] = pct;
   try { localStorage.setItem(FP_LADDER_KEY, JSON.stringify(obj)); } catch(e){}
 }
-/* Il prezzo da caricare per una notte, dato il Base e quante camere sono gia'
-   vendute. Restituisce sempre un oggetto, anche a forbice spenta, cosi' chi
-   chiama non deve sapere se e' attiva. */
-function fpLadderPrice(structKey, rt, basePrice, soldRn){
+/* Camere della struttura, tutte le tipologie insieme: e' il fondo su cui
+   corre la forbice. */
+function fpLadderUnits(structKey){
   const inv = (CFG.structures[structKey] && CFG.structures[structKey].rooms) || {};
-  const n = inv[rt] || 0;
-  const pct = fpLadderPct(structKey, rt);
-  const out = { price: basePrice, pct: pct, units: n, step: 0, steps: n,
-                sold: soldRn || 0, active: false };
-  if (!(basePrice > 0) || pct <= 0 || n <= 1) return out;
-  const x = pct / 100;
-  /* gradino = quante ne sono gia' andate, fermo all'ultimo */
-  const sold = Math.max(0, Math.min(n - 1, Math.round(soldRn || 0)));
-  const f = (n > 1) ? (sold / (n - 1)) : 0;   // 0 sulla prima, 1 sull'ultima
-  out.step = sold;
-  out.active = true;
-  out.price = basePrice * (1 - x + 2 * x * f);
+  let n = 0;
+  for (const rt in inv) n += inv[rt] || 0;
+  return n;
+}
+
+/* Camere della struttura gia' vendute una certa notte. Stessa regola con cui
+   si conta l'occupazione attesa - niente cancellate, niente camere virtuali,
+   solo tipologie dell'inventario - altrimenti il gradino e il suo centro
+   conterebbero cose diverse e la forbice direbbe il numero sbagliato. */
+function fpSoldRnOnDate(structKey, ymdNum){
+  let n = 0;
+  try {
+    const idx = fcstDayIndex(structKey);
+    const inv = (CFG.structures[structKey] || {}).rooms || {};
+    for (const rt in inv){
+      const D = (idx.byRt[rt] || {})[ymdNum];
+      if (D) n += D.rn || 0;
+    }
+  } catch(e){}
+  return n;
+}
+
+/* ---------------------------------------------------------------------------
+   OCCUPAZIONE ATTESA di una notte: quante camere si vendono di solito su notti
+   come quella. Le notti confrontabili sono scelte con la stessa regola del Base
+   Price - stesso mese e stesso giorno-settimana dei due anni precedenti, feste
+   escluse dai giorni normali e viceversa - cosi' il prezzo obiettivo e
+   l'occupazione obiettivo parlano delle stesse notti invece di due campioni
+   diversi. Si prende la MEDIANA e non la media: una notte eccezionale non deve
+   spostare il centro della forbice di tutto l'anno.
+   Nel conteggio entrano le notti davvero occupate: niente cancellate, niente
+   camere virtuali (doppioni tecnici di spostamento), e solo tipologie che
+   esistono nell'inventario.
+   --------------------------------------------------------------------------- */
+let _FP_EXPSOLD_CACHE = {};
+function fpExpectedSoldRn(structKey, ymdNum){
+  const nTot = fpLadderUnits(structKey);
+  const vuoto = { exp: null, nTot, days: 0, how: 'no data' };
+  if (!structKey || !ymdNum || !nTot) return vuoto;
+  const ck = structKey + '|' + ymdNum;
+  if (_FP_EXPSOLD_CACHE[ck] !== undefined) return _FP_EXPSOLD_CACHE[ck];
+
+  const td = (typeof ymdToDate === 'function') ? ymdToDate(ymdNum) : null;
+  if (!td || isNaN(td.getTime())){ _FP_EXPSOLD_CACHE[ck] = vuoto; return vuoto; }
+  const mese = td.getMonth() + 1, dow = td.getDay(), anno = td.getFullYear();
+  const anni = [anno - 2, anno - 1];
+
+  const speciali = new Set();
+  if (typeof fpSpecialYmdsOfYear === 'function')
+    for (const y of anni) for (const k of fpSpecialYmdsOfYear(y)) speciali.add(k);
+  const spec = (typeof fpSpecialDayInfo === 'function') ? fpSpecialDayInfo(td) : null;
+
+  let giorni = new Set(), how = 'weekday';
+  if (spec && typeof fpSpecialEquivYmd === 'function'){
+    for (const y of anni){ const k = fpSpecialEquivYmd(spec, y); if (k != null) giorni.add(k); }
+    how = 'special';
+  }
+  const pool = (filtro) => {
+    const s = new Set();
+    for (const y of anni){
+      const fine = new Date(y, mese, 0);
+      for (let d = new Date(y, mese - 1, 1); d <= fine; d.setDate(d.getDate() + 1)){
+        if (filtro === 'dow' && d.getDay() !== dow) continue;
+        const k = ymd(d);
+        if (speciali.has(k)) continue;
+        s.add(k);
+      }
+    }
+    return s;
+  };
+  if (giorni.size < 2){ giorni = pool('dow'); how = 'weekday'; }
+  if (giorni.size < 3){ giorni = pool('month'); how = 'monthWide'; }
+  if (!giorni.size){ _FP_EXPSOLD_CACHE[ck] = vuoto; return vuoto; }
+
+  const rtSet = new Set(Object.keys((CFG.structures[structKey] || {}).rooms || {}));
+  const keys = (typeof structKeysFor === 'function') ? new Set(structKeysFor(structKey)) : null;
+  const perGiorno = {};
+  for (const k of giorni) perGiorno[k] = 0;
+  const lista = (typeof _BOOKINGS_BY_STRUCT !== 'undefined' && _BOOKINGS_BY_STRUCT && _BOOKINGS_BY_STRUCT[structKey])
+                || BOOKINGS;
+  const usaIndice = !!(typeof _BOOKINGS_BY_STRUCT !== 'undefined' && _BOOKINGS_BY_STRUCT && _BOOKINGS_BY_STRUCT[structKey]);
+  for (let i = 0; i < lista.length; i++){
+    const b = lista[i];
+    if (b.cancelled || b.virtualRoom || !b.stayYmds) continue;
+    if (!usaIndice && keys && !keys.has(b.struct)) continue;
+    if (!rtSet.has(b.room)) continue;
+    const sy = b.stayYmds;
+    for (let j = 0; j < sy.length; j++){
+      const k = sy[j];
+      if (perGiorno[k] !== undefined) perGiorno[k]++;
+    }
+  }
+  /* Ogni notte si legge come occupazione rispetto alle camere di OGGI, quindi
+     si taglia al pieno. L'inventario non e' sempre stato questo - su Alfani
+     120 giorni su 365 avevano notti con piu' camere occupate di quante ne
+     esistano adesso, e ci sono prenotazioni sovrapposte note sulla Junior
+     Suite. Senza il taglio quelle notti spingevano la mediana oltre il pieno,
+     la forbice si centrava troppo in alto e si apriva troppo in basso: un
+     difetto dei dati vecchi diventava uno sconto di oggi.
+     Il massimo grezzo resta nel risultato, cosi' il problema non sparisce
+     dalla vista. */
+  const grezzi = Object.keys(perGiorno).map(k => perGiorno[k]);
+  const vals = grezzi.map(v => Math.min(v, nTot)).sort((a, b) => a - b);
+  const mediana = vals.length ? vals[Math.floor(vals.length / 2)] : null;
+  const maxGrezzo = grezzi.length ? Math.max.apply(null, grezzi) : null;
+  const out = {
+    exp: (mediana == null) ? null : Math.max(1, Math.min(nTot, Math.round(mediana))),
+    nTot, days: vals.length, how,
+    min: vals.length ? vals[0] : null, max: vals.length ? vals[vals.length - 1] : null,
+    maxGrezzo, oltreInventario: (maxGrezzo != null && maxGrezzo > nTot),
+    raw: mediana
+  };
+  _FP_EXPSOLD_CACHE[ck] = out;
   return out;
 }
+
+/* La matematica della forbice, nuda, cosi' si puo' provare senza dati:
+   si apre a (1-x), si arriva a (1+x) sulla camera attesa numero E, e la media
+   dei primi E gradini fa esattamente 1. Oltre E continua a salire con lo stesso
+   passo, fino a un tetto di 1+3x perche' su notti con pochissime vendite attese
+   il passo diventa ripido e un prezzo non puo' triplicare da solo. */
+function fpLadderMult(pct, sold, exp, nTot){
+  const out = { mult: 1, step: 0, capped: false, slope: 0 };
+  const x = (+pct || 0) / 100;
+  const E = Math.max(1, Math.min(nTot || 1, Math.round(exp || 0)));
+  if (x <= 0 || !(nTot > 1) || E <= 1) return out;
+  const c = (E - 1) / 2;
+  const s = x / c;
+  const v = Math.max(0, Math.min((nTot || 1) - 1, Math.round(sold || 0)));
+  let m = 1 + s * (v - c);
+  const tetto = 1 + 3 * x;
+  if (m > tetto){ m = tetto; out.capped = true; }
+  out.mult = m; out.step = v; out.slope = s;
+  return out;
+}
+
+/* Il prezzo da caricare per una notte, dato il Base e quante camere della
+   STRUTTURA sono gia' vendute quella notte. Restituisce sempre un oggetto,
+   anche a forbice spenta, cosi' chi chiama non deve sapere se e' attiva.
+   expOverride serve ai test e a chi ha gia' l'occupazione attesa in mano. */
+function fpLadderPrice(structKey, rt, basePrice, soldRn, expOverride){
+  const nTot = fpLadderUnits(structKey);
+  const pct = fpLadderPct(structKey, rt);
+  const out = { price: basePrice, pct: pct, units: nTot, step: 0, steps: nTot,
+                sold: soldRn || 0, exp: null, active: false, capped: false };
+  if (!(basePrice > 0) || pct <= 0 || nTot <= 1) return out;
+  const E = (expOverride != null) ? expOverride : null;
+  if (E == null) return out;                 // senza occupazione attesa non si inventa un centro
+  out.exp = Math.max(1, Math.min(nTot, Math.round(E)));
+  if (out.exp <= 1){ out.reason = 'one room expected: nothing to ladder'; return out; }
+  const m = fpLadderMult(pct, soldRn, out.exp, nTot);
+  out.step = m.step; out.capped = m.capped; out.active = true;
+  out.price = basePrice * m.mult;
+  return out;
+}
+/* Il prezzo da caricare per una DATA: prende da solo l'occupazione attesa, e
+   soprattutto rispetta il PAVIMENTO di quella data.
+   Il pavimento non e' un prezzo commerciale ma il livello sotto cui non si
+   scende mai, qualunque cosa dicano i segnali. La forbice si apre sotto il
+   Base, e su una data gia' spinta in basso dal motore i due sconti si
+   sommano: senza questa riga il primo gradino poteva finire sotto il minimo
+   della struttura, cioe' esattamente dove il pavimento esiste per non far
+   finire niente. */
+function fpLadderForDate(structKey, rt, basePrice, ymdNum, soldRn){
+  const e = fpExpectedSoldRn(structKey, ymdNum);
+  const r = fpLadderPrice(structKey, rt, basePrice, soldRn, e.exp);
+  r.expInfo = e;
+  if (r.active){
+    let floor = null;
+    try {
+      const d = ymdToDate(ymdNum);
+      const v = newrmesCalculateBasePriceVerbose(structKey, fp_isoDate(d));
+      if (v && v.floorEff > 0) floor = v.floorEff;
+    } catch(err){}
+    if (floor == null){ try { floor = fp_getFloor(structKey); } catch(err){} }
+    if (floor > 0 && r.price < floor){ r.price = floor; r.floored = true; r.floor = floor; }
+  }
+  return r;
+}
 /* Tutti i gradini della forbice, per mostrarli e per i test. */
-function fpLadderSteps(structKey, rt, basePrice){
-  const inv = (CFG.structures[structKey] && CFG.structures[structKey].rooms) || {};
-  const n = inv[rt] || 0;
+function fpLadderSteps(structKey, rt, basePrice, exp){
+  const nTot = fpLadderUnits(structKey);
   const out = [];
-  for (let sold = 0; sold < Math.max(1, n); sold++){
-    out.push(fpLadderPrice(structKey, rt, basePrice, sold).price);
+  for (let sold = 0; sold < Math.max(1, nTot); sold++){
+    out.push(fpLadderPrice(structKey, rt, basePrice, sold, exp).price);
   }
   return out;
 }
@@ -13098,12 +13367,15 @@ function fp_renderFoundationConfigBox(structKey){
      centro e fa salire il prezzo man mano che la notte si riempie. */
   (function(){
     const inv = (CFG.structures[structKey] && CFG.structures[structKey].rooms) || {};
-    const multi = Object.keys(inv).filter(rt => inv[rt] > 1);
-    const singole = Object.keys(inv).filter(rt => inv[rt] === 1);
+    /* Tutte le tipologie, anche quelle da una camera: il gradino viene
+       dall'occupazione di tutta la struttura, non dalle camere della singola
+       tipologia, quindi una Junior Suite unica si muove come le altre. */
+    const multi = Object.keys(inv);
+    const nTotCfg = fpLadderUnits(structKey);
     h += '<div style="flex-basis:100%;margin-top:10px;padding-top:10px;border-top:1px solid var(--line)">';
-    h += '<div style="font-size:12px;font-weight:700;color:#7a4f1c;margin-bottom:6px">Price ladder &mdash; the Base Price is the middle, not the opening price</div>';
-    if (!multi.length){
-      h += '<div style="font-size:11.5px;color:var(--ink-3)">Every room type here has a single unit, so there is nothing to ladder: one unit sells once, at one price.</div>';
+    h += '<div style="font-size:12px;font-weight:700;color:#7a4f1c;margin-bottom:6px">Price ladder &mdash; the Base Price is the average you end up with, not the opening price</div>';
+    if (nTotCfg <= 1){
+      h += '<div style="font-size:11.5px;color:var(--ink-3)">This property has a single room, so there is nothing to ladder: it sells once, at one price.</div>';
     } else {
       h += '<div style="display:flex;flex-wrap:wrap;gap:14px;align-items:flex-start">';
       for (const rt of multi){
@@ -13121,10 +13393,9 @@ function fp_renderFoundationConfigBox(structKey){
            + '</label>';
       }
       h += '</div>';
-      if (singole.length){
-        h += '<div style="font-size:11px;color:var(--ink-3);margin-top:6px">No ladder on '
-           + singole.map(escapeHtml).join(', ') + ': a single unit sells once, at one price.</div>';
-      }
+      h += '<div style="font-size:11px;color:var(--ink-3);margin-top:6px">The step rises on the rooms sold across the whole property that night ('
+         + nTotCfg + ' in total), so a room type with one unit moves too. '
+         + 'The ladder is centred on the occupancy a night like that usually reaches, so the average you realise is the Base.</div>';
     }
     h += '</div>';
   })();
@@ -13246,11 +13517,23 @@ function fp_renderFoundationConfigBox(structKey){
       if (!sp) return;
       const pct = fpLadderPct(structKey, rt);
       if (!pct || !baseOggi){ sp.textContent = ''; return; }
-      const st = fpLadderSteps(structKey, rt, baseOggi);
+      /* L'anteprima usa una data vera - oggi - perche' il centro della forbice
+         dipende dall'occupazione attesa di quella notte, non e' una costante.
+         Mostrarla senza data direbbe un numero che poi non si rivede. */
+      const _oggiYmd = (typeof TODAY_YMD !== 'undefined') ? TODAY_YMD : null;
+      const _e = _oggiYmd ? fpExpectedSoldRn(structKey, _oggiYmd) : { exp: null, nTot: 0 };
+      if (_e.exp == null || _e.exp <= 1){
+        sp.textContent = '(no history for tonight)';
+        sp.title = 'Not enough comparable nights to say how full a night like this gets, so no ladder is drawn here. It still works on dates that do have history.';
+        return;
+      }
+      const st = fpLadderSteps(structKey, rt, baseOggi, _e.exp);
       sp.textContent = st.map(p => Math.round(p)).join(' → ') + ' €';
-      sp.title = 'Base ' + Math.round(baseOggi) + ' € today on the base room type. '
-               + 'The first figure is the price with every unit still free, the last is the price on the final unit. '
-               + 'Selling them all, the average lands back on the Base.';
+      sp.title = 'Base ' + Math.round(baseOggi) + ' € tonight on the base room type, ladder centred on '
+               + _e.exp + ' of ' + _e.nTot + ' rooms — the occupancy a night like tonight usually reaches ('
+               + _e.days + ' comparable nights, same month and weekday of the two previous years).\n'
+               + 'First figure = every room still free, then one step per room sold across the whole property.\n'
+               + 'Sell those ' + _e.exp + ' rooms and the average you realise is exactly the Base; the rooms above that are sold at a premium.';
     };
     sels.forEach(s => {
       const rt = s.dataset.rt;
@@ -15452,20 +15735,16 @@ function renderSellStrategy(sel){
         let _loadLine = '';
         const _lad = fpLadderPct(sel, baseRTKey);
         if (_lad > 0){
-          let _soldN = 0;
-          try {
-            const _ix = fcstDayIndex(sel);
-            const _DD = (_ix.byRt[baseRTKey] || {})[r.ymd];
-            _soldN = _DD ? _DD.rn : 0;
-          } catch(err){}
-          const _nTot = ((CFG.structures[sel] || {}).rooms || {})[baseRTKey] || 0;
-          const _LL = fpLadderPrice(sel, baseRTKey, targetOnBaseRounded, _soldN);
+          const _soldN = fpSoldRnOnDate(sel, r.ymd);     // tutta la struttura, non la sola tipologia
+          const _LL = fpLadderForDate(sel, baseRTKey, targetOnBaseRounded, r.ymd, _soldN);
+          const _nTot = _LL.units;
           const _free = Math.max(0, _nTot - Math.round(_soldN));
           if (_LL.active){
             _loadLine = `<div style="font-size:10.5px;font-weight:700;color:#7a4f1c;margin-top:1px" title="${escapeHtml(
                 'Load this today: ' + _free + ' of ' + _nTot + ' still free, step ' + (_LL.step+1) + ' of ' + _nTot
-                + ' on a ±' + _lad + '% ladder.\nThe big figure above is the average you are aiming for; this is what to put on sale now.'
-                + '\nThe whole ladder: ' + fpLadderSteps(sel, baseRTKey, targetOnBaseRounded).map(p=>Math.round(p)).join(' → ') + ' €')}">load ${Math.round(_LL.price)}</div>`;
+                + ' on a ±' + _lad + '% ladder centred on ' + _LL.exp + ' rooms — what a night like this usually sells.'
+                + '\nThe big figure above is the average you are aiming for; this is what to put on sale now.'
+                + '\nThe whole ladder: ' + fpLadderSteps(sel, baseRTKey, targetOnBaseRounded, _LL.exp).map(p=>Math.round(p)).join(' → ') + ' €')}">load ${Math.round(_LL.price)}</div>`;
           }
         }
         return `<td class="cell-mono" data-rmes-struct="${sel}" data-rmes-rt="${escapeHtml(baseRTKey)}" data-rmes-date="${fpDateISO}" style="background:${bgCol};cursor:pointer;text-align:center;color:${textCol};font-weight:700" ${_tip(cellTip + _suppTip + _vTip)}>${_vMark}${arrow}${targetOnBaseRounded}${acceptBtn}${_loadLine}</td>`;
@@ -18038,20 +18317,45 @@ function anlyAggregate(sel, periodo, filters, asOf){
                     && (!filters.rt   || (b.room   || '?')      === filters.rt)
                     && (!filters.rate || (b.isNonRefundable ? 'Non-refundable' : 'Flexible') === filters.rate);
 
-  const metti = (into, b, nights, rev, lead) => {
-    const add = (o, k) => { (o[k] = o[k] || vuoto()); o[k].rn += nights; o[k].rev += rev;
-                            if (lead != null){ o[k].lead += lead * nights; o[k].leadN += nights; } };
-    into.tot.rn += nights; into.tot.rev += rev;
-    if (lead != null){ into.tot.lead += lead * nights; into.tot.leadN += nights; }
+  /* rn e rev viaggiano separati: una camera virtuale e' il doppione tecnico di
+     uno spostamento, il suo incasso e' vero ma la camera non e' occupata due
+     volte. Contandola come notte, OCC e ADR mentivano. */
+  const metti = (into, b, rn, rev, lead) => {
+    const add = (o, k) => { (o[k] = o[k] || vuoto()); o[k].rn += rn; o[k].rev += rev;
+                            if (lead != null && rn){ o[k].lead += lead * rn; o[k].leadN += rn; } };
+    into.tot.rn += rn; into.tot.rev += rev;
+    if (lead != null && rn){ into.tot.lead += lead * rn; into.tot.leadN += rn; }
     add(into.ch,   b.canale || 'Direct');
     add(into.rt,   b.room   || '?');
     add(into.rate, b.isNonRefundable ? 'Non-refundable' : 'Flexible');
   };
 
+  /* QUELLO CHE ERA A LIBRO ALLORA, non quello che e' sopravvissuto.
+     Stessa regola dello STLY dell'Overview, e per lo stesso motivo: l'OTB di
+     oggi e' lordo, una parte si cancellera' ancora; se l'anno scorso si
+     contassero solo le prenotazioni arrivate fino in fondo, si confronterebbe
+     un numero che deve ancora scendere con uno gia' sceso. Su Palazzo Alfani,
+     luglio: a libro c'erano 37 notti per 15.645 EUR, ne sono sopravvissute 15
+     per 5.022 - contare le seconde faceva sembrare l'anno scorso un terzo di
+     quello che era.
+     Le tre condizioni, il terzo pezzo compreso: prenotata entro la data di
+     confronto, cancellata DOPO quella data (prima, allora non c'era gia'
+     piu'), e cancellata ENTRO la notte. Senza l'ultimo rientrano le pulizie a
+     posteriori del PMS, che non sono camere liberate ma correzioni. */
+  const nottiVive = (b, a, z) => b.stayYmds.filter(v => v >= a && v <= z).length;
+  const nottiCadute = (b, a, z, cut) => {
+    if (b.bookYmd > cut) return 0;
+    if (!(b.cancelYmd > cut)) return 0;
+    return b.stayYmds.filter(v => v >= a && v <= z && b.cancelYmd <= v).length;
+  };
+
   for (const b of BOOKINGS){
-    if (b.cancelled || !b.stayYmds || !keys.has(b.struct)) continue;
-    const nCur = b.stayYmds.filter(v => v >= from   && v <= to  ).length;
-    const nLy  = b.stayYmds.filter(v => v >= fromLy && v <= toLy).length;
+    if (!b.stayYmds || !keys.has(b.struct)) continue;
+    if (b.bookYmd > TODAY_YMD) continue;
+    const nCur = b.cancelled ? nottiCadute(b, from,   to,   cutCur)
+                             : nottiVive(b, from,   to);
+    const nLy  = b.cancelled ? nottiCadute(b, fromLy, toLy, cutLy)
+                             : nottiVive(b, fromLy, toLy);
     if (!nCur && !nLy) continue;
     if (!passa(b)) continue;
     /* Anticipo: giorni fra la prenotazione e la prima notte. E' la variabile
@@ -18059,11 +18363,12 @@ function anlyAggregate(sel, periodo, filters, asOf){
        ancora arrivare, chi prenotava con mesi di anticipo no. */
     const lead = (b.stayYmds.length && b.bookYmd)
       ? Math.max(0, Math.round((ymdToDate(b.stayYmds[0]) - ymdToDate(b.bookYmd)) / 86400000)) : null;
+    const rnCur = b.virtualRoom ? 0 : nCur, rnLy = b.virtualRoom ? 0 : nLy;
     if (nCur && b.bookYmd <= cutCur){
-      metti(cur, b, nCur, nCur * (b.revPerNight || 0), lead);
-      if (b.bookYmd >= pickupFrom){ pickupRn += nCur; pickupRev += nCur * (b.revPerNight || 0); }
+      metti(cur, b, rnCur, nCur * (b.revPerNight || 0), lead);
+      if (b.bookYmd >= pickupFrom){ pickupRn += rnCur; pickupRev += nCur * (b.revPerNight || 0); }
     }
-    if (nLy && b.bookYmd <= cutLy) metti(ly, b, nLy, nLy * (b.revPerNight || 0), lead);
+    if (nLy && b.bookYmd <= cutLy) metti(ly, b, rnLy, nLy * (b.revPerNight || 0), lead);
   }
 
   const cap = rooms * giorni;
@@ -21430,12 +21735,17 @@ function renderCancellations(sel){
    Periodo: rolling 12 mesi che terminano all'ULTIMO MESE CHIUSO.
    =========================================================================== */
 const BW_STATE = {
-  otb:    { yms: null, chans: null },
-  cancel: { yms: null, chans: null },
+  otb:    { yms: null, chans: null, rates: null, cross: 'lead' },
+  cancel: { yms: null, chans: null, rates: null, cross: 'lead' },
   adrTrend: { yms: null },
   occTrend: { yms: null },
-  pace:   { yms: null, chans: null },   // Big Picture · booking pace last 30 closed days
+  pace:   { yms: null, chans: null, rates: null, cross: 'lead' },   // Big Picture · booking pace last 30 closed days
 };
+/* Le due tariffe sono una proprieta' della prenotazione, non un canale: la
+   stessa OTA vende sia flessibile sia non rimborsabile, e le due si comportano
+   in modo opposto - la non rimborsabile entra prima e non torna indietro. */
+const BW_RATES = ['Flexible', 'Non-refundable'];
+function bwRateOf(b){ return b.isNonRefundable ? 'Non-refundable' : 'Flexible'; }
 const BW_BUCKETS = [
   { id:'0-1',   label:'0-1 day',   min:0, max:1 },
   { id:'2-3',   label:'2-3 days',   min:2, max:3 },
@@ -21462,7 +21772,7 @@ function bwPeriod(){
   const endSTLY   = new Date(end);   endSTLY.setDate(endSTLY.getDate() - 365);
   return { start, end, startSTLY, endSTLY };
 }
-function aggBookingWindow(sel, kind, ymFilter, chFilter){
+function aggBookingWindow(sel, kind, ymFilter, chFilter, rateFilter){
   const keys = new Set(structKeysFor(sel));
   const P = bwPeriod();
   const startYmd = ymd(P.start), endYmd = ymd(P.end);
@@ -21482,12 +21792,23 @@ function aggBookingWindow(sel, kind, ymFilter, chFilter){
   };
   const cur = empty();
   const sty = empty();
+  /* L'incrocio: per ogni mese di ARRIVO, come si distribuiscono le sue
+     prenotazioni - per fascia di anticipo, e per mese in cui sono entrate.
+     Serve a leggere al contrario la percentuale del grafico: "90+ giorni e'
+     il 18%" non dice da quali mesi arriva quel 18%, e sono due informazioni
+     diverse quando un solo mese di punta regge l'intera fascia. */
+  const cross = { lead: {}, book: {}, bookYms: new Set() };
+  const cella = (tab, riga, col) => {
+    const r = (tab[riga] = tab[riga] || {});
+    return (r[col] = r[col] || { n: 0, rev: 0, rn: 0 });
+  };
   for (const b of BOOKINGS){
     if (!keys.has(b.struct)) continue;
     const bIsCancel = b.cancelled === true;
     if (kind === 'cancel' && !bIsCancel) continue;
     if (kind !== 'cancel' && bIsCancel) continue;
     if (chFilter && !chFilter.has(b.canale || '—')) continue;
+    if (rateFilter && !rateFilter.has(bwRateOf(b))) continue;
     const checkInYmd = ymd(b.dIn);
     const checkInYM = b.dIn.getFullYear()*100 + (b.dIn.getMonth()+1);
     const lead = Math.max(0, Math.floor((b.dIn - b.dBook) / (1000*60*60*24)));
@@ -21501,6 +21822,12 @@ function aggBookingWindow(sel, kind, ymFilter, chFilter){
         cur[bucket].rev += stayValue;
         cur[bucket].rn  += b.notti;
         cur.totN += 1; cur.totRev += stayValue; cur.totRn += b.notti;
+        const cL = cella(cross.lead, checkInYM, bucket);
+        cL.n += 1; cL.rev += stayValue; cL.rn += b.notti;
+        const bookYM = b.dBook.getFullYear()*100 + (b.dBook.getMonth()+1);
+        cross.bookYms.add(bookYM);
+        const cB = cella(cross.book, checkInYM, bookYM);
+        cB.n += 1; cB.rev += stayValue; cB.rn += b.notti;
       }
     } else if (checkInYmd >= startSTLYYmd && checkInYmd <= endSTLYYmd){
       if (ymFilterSTLY && !ymFilterSTLY.has(checkInYM)) {
@@ -21529,6 +21856,7 @@ function aggBookingWindow(sel, kind, ymFilter, chFilter){
     buckets,
     totCur: cur.totN,
     totSty: sty.totN,
+    cross,
   };
 }
 /* Scala colore per "rango": più alta è la quota di prenotazioni della fascia,
@@ -21795,6 +22123,158 @@ function renderBwChannelFilter(containerId, stateKey, onChange, sel, kind){
     });
   });
 }
+/* Pill multi-selezione per tariffa: Flexible / Non-refundable. Stessa
+   meccanica dei canali, nessuna selezione = All. Le due voci restano a video
+   anche quando una delle due non ha prenotazioni: sapere che la non
+   rimborsabile e' a zero e' un'informazione, non un motivo per nasconderla. */
+function renderBwRateFilter(containerId, stateKey, onChange, sel, kind){
+  const cont = document.getElementById(containerId);
+  if (!cont) return;
+  const st = BW_STATE[stateKey];
+  if (!st) return;
+  if (st.rates === undefined) st.rates = null;
+  const keys = new Set(structKeysFor(sel));
+  const cnt = {};
+  for (const r of BW_RATES) cnt[r] = 0;
+  for (const b of BOOKINGS){
+    if (!keys.has(b.struct)) continue;
+    const isC = b.cancelled === true;
+    if (kind === 'cancel' && !isC) continue;
+    if (kind !== 'cancel' && isC) continue;
+    cnt[bwRateOf(b)]++;
+  }
+  const isAll = (st.rates === null);
+  let html = `<span class="bw-mlabel">Rate plan filter:</span>`;
+  html += `<span class="bw-mpill allnone ${isAll?'active':''}" data-act="all">All</span>`;
+  for (const r of BW_RATES){
+    const active = !isAll && st.rates.has(r);
+    html += `<span class="bw-mpill ${active?'active':''}" data-rate="${escapeHtml(r)}" title="${cnt[r].toLocaleString('en-GB')} bookings in the data">${escapeHtml(r)}</span>`;
+  }
+  cont.innerHTML = html;
+  cont.querySelectorAll('.bw-mpill').forEach(el => {
+    el.addEventListener('click', () => {
+      if (el.dataset.act === 'all'){
+        st.rates = null;
+      } else {
+        const r = el.dataset.rate;
+        if (st.rates === null) st.rates = new Set();
+        if (st.rates.has(r)){
+          st.rates.delete(r);
+          if (st.rates.size === 0) st.rates = null;
+        } else {
+          st.rates.add(r);
+        }
+      }
+      renderBwRateFilter(containerId, stateKey, onChange, sel, kind);
+      onChange();
+    });
+  });
+}
+
+/* ---------------------------------------------------------------------------
+   INCROCIO mese di arrivo x fascia di anticipo (o x mese di prenotazione).
+   Il grafico sopra dice QUANTO pesa una fascia; questa tabella dice DA DOVE
+   viene quel peso. Le colonne sono normalizzate: ogni colonna somma 100%, e
+   il colore scuro segna i mesi che reggono la fascia. Il numero piccolo sotto
+   la percentuale e' il conteggio, perche' una quota alta su tre prenotazioni
+   non e' la stessa cosa di una quota alta su sessanta.
+   Il secondo modo di leggerla - percentuale di riga - risponde all'altra
+   domanda: dentro un mese di arrivo, com'e' distribuito l'anticipo.
+   --------------------------------------------------------------------------- */
+const BW_MON3 = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+function _bwYmLabel(ym){
+  const m = ym % 100, y = Math.floor(ym/100);
+  return BW_MON3[m-1] + " '" + (y%100).toString().padStart(2,'0');
+}
+function renderBwCrossMatrix(containerId, A, stateKey, onChange){
+  const cont = document.getElementById(containerId);
+  if (!cont) return;
+  const st = BW_STATE[stateKey] || {};
+  const modo = st.cross === 'book' ? 'book' : 'lead';
+  const perRiga = st.crossRow === true;
+  /* Sul booking pace il mese di prenotazione non esiste come dimensione: la
+     finestra e' di 30 giorni, sarebbe una colonna sola. Li' il pulsante non
+     si mostra invece di mostrarne uno che non fa niente. */
+  const haBook = !!((A.cross || {}).bookYms && A.cross.bookYms.size);
+  const modoReale = (modo === 'book' && !haBook) ? 'lead' : modo;
+  const tab = (A.cross || {})[modoReale] || {};
+  const righe = Object.keys(tab).map(Number).sort((a,b) => a-b);
+
+  const colonne = (modoReale === 'book')
+    ? [...((A.cross||{}).bookYms || [])].sort((a,b) => a-b).map(ym => ({ id: ym, label: _bwYmLabel(ym) }))
+    : BW_BUCKETS.map(B => ({ id: B.id, label: B.label }));
+
+  let h = '<div class="bw-mfilter bw-left">';
+  if (haBook){
+    h += '<span class="bw-mlabel">Cross check-in month with:</span>';
+    h += `<span class="bw-mpill ${modoReale==='lead'?'active':''}" data-cross="lead">Lead time</span>`;
+    h += `<span class="bw-mpill ${modoReale==='book'?'active':''}" data-cross="book">Booking month</span>`;
+    h += '<span style="width:10px"></span>';
+  }
+  h += '<span class="bw-mlabel">Read as:</span>';
+  h += `<span class="bw-mpill ${!perRiga?'active':''}" data-row="0">% of column</span>`;
+  h += `<span class="bw-mpill ${perRiga?'active':''}" data-row="1">% of row</span>`;
+  h += '</div>';
+
+  if (!righe.length || !colonne.length){
+    cont.innerHTML = h + '<p style="color:var(--ink-3);font-size:12.5px;margin:0">No bookings in the current selection.</p>';
+    _bwWireCross(cont, containerId, A, stateKey, onChange);
+    return;
+  }
+
+  const val = (r, c) => ((tab[r] || {})[c] || {}).n || 0;
+  const totCol = {}, totRiga = {};
+  let totale = 0;
+  for (const r of righe){
+    totRiga[r] = 0;
+    for (const c of colonne){ const v = val(r, c.id); totCol[c.id] = (totCol[c.id]||0) + v; totRiga[r] += v; totale += v; }
+  }
+
+  h += '<div style="overflow-x:auto"><table class="data" style="font-size:11.5px;min-width:100%">';
+  h += '<thead><tr><th style="text-align:left">Check-in</th>';
+  for (const c of colonne) h += `<th class="num">${escapeHtml(c.label)}</th>`;
+  h += '<th class="num">Total</th></tr></thead><tbody>';
+
+  for (const r of righe){
+    h += `<tr><td style="text-align:left;white-space:nowrap;font-weight:700">${escapeHtml(_bwYmLabel(r))}</td>`;
+    for (const c of colonne){
+      const n = val(r, c.id);
+      const base = perRiga ? totRiga[r] : (totCol[c.id] || 0);
+      const q = base > 0 ? n / base : 0;
+      if (!n){ h += '<td class="num" style="color:#cfc9bd">·</td>'; continue; }
+      /* Scala sulla quota: 40% e oltre e' gia' un mese che regge la colonna. */
+      const col = _bwHeat(Math.min(1, q / 0.40));
+      const chiaro = q >= 0.22;
+      const tip = `${_bwYmLabel(r)} · ${c.label}\n${n} booking${n===1?'':'s'}\n`
+        + `${(q*100).toFixed(1)}% of ${perRiga ? 'that check-in month' : 'that ' + (modoReale==='book' ? 'booking month' : 'lead-time bucket')}\n`
+        + `${totCol[c.id] ? (n/totCol[c.id]*100).toFixed(1) : '0.0'}% of the column · ${totRiga[r] ? (n/totRiga[r]*100).toFixed(1) : '0.0'}% of the row`;
+      h += `<td class="num" style="background:${col};color:${chiaro?'#fff':'#2a2520'};font-weight:${q>=0.22?'700':'400'}" title="${escapeHtml(tip)}">`
+         + `${Math.round(q*100)}%<span style="display:block;font-size:9px;opacity:.75;font-weight:400">${n}</span></td>`;
+    }
+    h += `<td class="num" style="font-weight:700">${totRiga[r]}</td></tr>`;
+  }
+  h += '<tr><td style="text-align:left;font-weight:700">Total</td>';
+  for (const c of colonne) h += `<td class="num" style="font-weight:700">${totCol[c.id]||0}</td>`;
+  h += `<td class="num" style="font-weight:700">${totale}</td></tr>`;
+  h += '</tbody></table></div>';
+  cont.innerHTML = h;
+  _bwWireCross(cont, containerId, A, stateKey, onChange);
+}
+function _bwWireCross(cont, containerId, A, stateKey, onChange){
+  cont.querySelectorAll('.bw-mpill[data-cross]').forEach(el => {
+    el.addEventListener('click', () => {
+      BW_STATE[stateKey].cross = el.dataset.cross;
+      renderBwCrossMatrix(containerId, A, stateKey, onChange);
+    });
+  });
+  cont.querySelectorAll('.bw-mpill[data-row]').forEach(el => {
+    el.addEventListener('click', () => {
+      BW_STATE[stateKey].crossRow = (el.dataset.row === '1');
+      renderBwCrossMatrix(containerId, A, stateKey, onChange);
+    });
+  });
+}
+
 /* ===========================================================================
    BOOKING PACE — ultimi 30 GIORNI CHIUSI di prenotazione (oggi escluso).
    Differenza rispetto al Booking window: lì la finestra è sul CHECK-IN
@@ -21810,7 +22290,7 @@ function bwPacePeriod(){
   const endSTLY   = new Date(end);   endSTLY.setDate(endSTLY.getDate()-364);
   return { start, end, startSTLY, endSTLY };
 }
-function aggBookingPace(sel, chFilter){
+function aggBookingPace(sel, chFilter, rateFilter){
   const keys = new Set(structKeysFor(sel));
   const P = bwPacePeriod();
   const startYmd = ymd(P.start), endYmd = ymd(P.end);
@@ -21821,10 +22301,16 @@ function aggBookingPace(sel, chFilter){
     return o;
   };
   const cur = empty(), sty = empty();
+  /* Qui la finestra e' sulla DATA DI PRENOTAZIONE, quindi il mese di
+     prenotazione e' quasi una costante e incrociarlo non direbbe nulla.
+     L'incrocio utile e' l'altro: di quello che e' entrato in questi 30
+     giorni, per quali mesi di ARRIVO e con che anticipo. */
+  const cross = { lead: {}, book: {}, bookYms: new Set() };
   for (const b of BOOKINGS){
     if (!keys.has(b.struct)) continue;
     if (b.cancelled === true) continue;
     if (chFilter && !chFilter.has(b.canale || '—')) continue;
+    if (rateFilter && !rateFilter.has(bwRateOf(b))) continue;
     const lead = Math.max(0, Math.floor((b.dIn - b.dBook) / (1000*60*60*24)));
     const bucket = bucketLeadTime(lead);
     if (!bucket) continue;
@@ -21835,6 +22321,12 @@ function aggBookingPace(sel, chFilter){
     if (!tgt) continue;
     tgt[bucket].n += 1; tgt[bucket].rev += stayValue; tgt[bucket].rn += b.notti;
     tgt.totN += 1; tgt.totRev += stayValue; tgt.totRn += b.notti;
+    if (tgt === cur){
+      const inYM = b.dIn.getFullYear()*100 + (b.dIn.getMonth()+1);
+      const r = (cross.lead[inYM] = cross.lead[inYM] || {});
+      const c = (r[bucket] = r[bucket] || { n:0, rev:0, rn:0 });
+      c.n += 1; c.rev += stayValue; c.rn += b.notti;
+    }
   }
   const buckets = BW_BUCKETS.map(B => {
     const c = cur[B.id], s = sty[B.id];
@@ -21848,30 +22340,34 @@ function aggBookingPace(sel, chFilter){
       styAdr: s.rn>0 ? s.rev/s.rn : 0,
     };
   });
-  return { period: P, buckets, totCur: cur.totN, totSty: sty.totN, totRnCur: cur.totRn, totRnSty: sty.totRn };
+  return { period: P, buckets, totCur: cur.totN, totSty: sty.totN, totRnCur: cur.totRn, totRnSty: sty.totRn, cross };
 }
 function _bigRenderPace(sel){
   const host = document.getElementById('big-pace-chart');
   if (!host) return;
-  const A = aggBookingPace(sel, BW_STATE.pace.chans);
+  const A = aggBookingPace(sel, BW_STATE.pace.chans, BW_STATE.pace.rates);
   const P = A.period;
   const fmtD = (d) => d.toLocaleDateString('en-GB',{day:'2-digit',month:'short',year:'numeric'});
   const subEl = document.getElementById('big-pace-sub');
   if (subEl){
     let chInfo = '';
     if (BW_STATE.pace.chans) chInfo = ` · only: ${[...BW_STATE.pace.chans].join(', ')}`;
-    subEl.innerHTML = `Share of bookings by lead time · booked ${fmtD(P.start)} → ${fmtD(P.end)} (last 30 closed days) vs ${fmtD(P.startSTLY)} → ${fmtD(P.endSTLY)}.${chInfo}`;
+    let rtInfo = '';
+    if (BW_STATE.pace.rates) rtInfo = ` · rate: ${[...BW_STATE.pace.rates].join(', ')}`;
+    subEl.innerHTML = `Share of bookings by lead time · booked ${fmtD(P.start)} → ${fmtD(P.end)} (last 30 closed days) vs ${fmtD(P.startSTLY)} → ${fmtD(P.endSTLY)}.${chInfo}${rtInfo}`;
   }
   renderBwChannelFilter('big-pace-chfilter', 'pace', () => _bigRenderPace(CURRENT_STRUCT), sel, 'confirmed');
+  renderBwRateFilter('big-pace-ratefilter', 'pace', () => _bigRenderPace(CURRENT_STRUCT), sel, 'confirmed');
   renderBookingWindowChart('big-pace-chart', A, {
     barCurLbl: 'Booked last 30 days',
     barStyLbl: 'Booked last 30 days (last year)',
     lineCurLbl: 'ADR',
     lineStyLbl: 'ADR (last year)',
   });
+  renderBwCrossMatrix('big-pace-cross', A, 'pace', () => _bigRenderPace(CURRENT_STRUCT));
 }
 function renderBookingWindowOTB(sel){
-  const A = aggBookingWindow(sel, 'confirmed', BW_STATE.otb.yms, BW_STATE.otb.chans);
+  const A = aggBookingWindow(sel, 'confirmed', BW_STATE.otb.yms, BW_STATE.otb.chans, BW_STATE.otb.rates);
   const P = A.period;
   const fmtD = (d) => d.toLocaleDateString('en-GB',{day:'2-digit',month:'short',year:'numeric'});
   const subEl = document.getElementById('otb-bw-sub');
@@ -21887,19 +22383,23 @@ function renderBookingWindowOTB(sel){
     }
     let chInfo = '';
     if (BW_STATE.otb.chans) chInfo = ` · channels: ${[...BW_STATE.otb.chans].join(', ')}`;
-    subEl.innerHTML = `Share of bookings by lead time · ${fmtD(P.start)} → ${fmtD(P.end)} vs ${fmtD(P.startSTLY)} → ${fmtD(P.endSTLY)}.${monthInfo}${chInfo}`;
+    let rtInfo = '';
+    if (BW_STATE.otb.rates) rtInfo = ` · rate: ${[...BW_STATE.otb.rates].join(', ')}`;
+    subEl.innerHTML = `Share of bookings by lead time · ${fmtD(P.start)} → ${fmtD(P.end)} vs ${fmtD(P.startSTLY)} → ${fmtD(P.endSTLY)}.${monthInfo}${chInfo}${rtInfo}`;
   }
   renderBwMonthFilter('otb-bw-mfilter', 'otb', () => renderBookingWindowOTB(CURRENT_STRUCT));
   renderBwChannelFilter('otb-bw-chfilter', 'otb', () => renderBookingWindowOTB(CURRENT_STRUCT), sel, 'confirmed');
+  renderBwRateFilter('otb-bw-ratefilter', 'otb', () => renderBookingWindowOTB(CURRENT_STRUCT), sel, 'confirmed');
   renderBookingWindowChart('otb-bw-chart', A, {
     barCurLbl: 'Your property',
     barStyLbl: 'Your property (last year)',
     lineCurLbl: 'Your ADR',
     lineStyLbl: 'Your ADR (last year)',
   });
+  renderBwCrossMatrix('otb-bw-cross', A, 'otb', () => renderBookingWindowOTB(CURRENT_STRUCT));
 }
 function renderBookingWindowCancel(sel){
-  const A = aggBookingWindow(sel, 'cancel', BW_STATE.cancel.yms, BW_STATE.cancel.chans);
+  const A = aggBookingWindow(sel, 'cancel', BW_STATE.cancel.yms, BW_STATE.cancel.chans, BW_STATE.cancel.rates);
   const P = A.period;
   const fmtD = (d) => d.toLocaleDateString('en-GB',{day:'2-digit',month:'short',year:'numeric'});
   const subEl = document.getElementById('cancel-bw-sub');
@@ -21915,16 +22415,20 @@ function renderBookingWindowCancel(sel){
     }
     let chInfo = '';
     if (BW_STATE.cancel.chans) chInfo = ` · channels: ${[...BW_STATE.cancel.chans].join(', ')}`;
-    subEl.innerHTML = `Share of cancellations by lead time · ${fmtD(P.start)} → ${fmtD(P.end)} vs ${fmtD(P.startSTLY)} → ${fmtD(P.endSTLY)}.${monthInfo}${chInfo}`;
+    let rtInfo = '';
+    if (BW_STATE.cancel.rates) rtInfo = ` · rate: ${[...BW_STATE.cancel.rates].join(', ')}`;
+    subEl.innerHTML = `Share of cancellations by lead time · ${fmtD(P.start)} → ${fmtD(P.end)} vs ${fmtD(P.startSTLY)} → ${fmtD(P.endSTLY)}.${monthInfo}${chInfo}${rtInfo}`;
   }
   renderBwMonthFilter('cancel-bw-mfilter', 'cancel', () => renderBookingWindowCancel(CURRENT_STRUCT));
   renderBwChannelFilter('cancel-bw-chfilter', 'cancel', () => renderBookingWindowCancel(CURRENT_STRUCT), sel, 'cancel');
+  renderBwRateFilter('cancel-bw-ratefilter', 'cancel', () => renderBookingWindowCancel(CURRENT_STRUCT), sel, 'cancel');
   renderBookingWindowChart('cancel-bw-chart', A, {
     barCurLbl: 'CXLTrend',
     barStyLbl: 'CXLTrend (last year)',
     lineCurLbl: 'Cancelled ADR',
     lineStyLbl: 'Cancelled ADR (last year)',
   });
+  renderBwCrossMatrix('cancel-bw-cross', A, 'cancel', () => renderBookingWindowCancel(CURRENT_STRUCT));
 }
 
 /* ===========================================================================
