@@ -22,7 +22,7 @@
    "sto guardando il codice nuovo o quello in cache?". Si legge nel pannello
    di sincronizzazione (clic sul chip in alto) alla voce "Code version".
    DA AGGIORNARE a ogni modifica di engine.js. */
-const ENGINE_BUILD = '2026-12-16b · Forbice centrata sull occupazione attesa e su tutta la struttura; oltre l orizzonte il prezzo reagisce alle vendite vere';
+const ENGINE_BUILD = '2026-12-22a · Profit: costo fisso per camera accanto a quello per notte occupata, su righe separate';
 const RMES_CLOUD = (function(){
   // Chiavi localStorage da sincronizzare (decisioni + config).
   const SYNC_KEYS = [
@@ -10938,6 +10938,7 @@ function profitCfg(structKey){
   } catch(err){}
   return {
     roomCost: (typeof mine.roomCost === 'number') ? mine.roomCost : null,
+    fixedCost: (typeof mine.fixedCost === 'number') ? mine.fixedCost : null,
     comm: Object.assign(comm, mine.comm || {}),
     scenario: Object.assign({ adr:null, occ:null, mix:null }, mine.scenario || {})
   };
@@ -10950,6 +10951,22 @@ function profitSetCfg(structKey, patch){
 }
 /* Il consuntivo: per ogni canale notti, ricavo lordo, commissione, netto.
    Periodo per data di SOGGIORNO, perche' il costo camera si paga sulla notte. */
+/* Il costo fisso sta li' che la camera sia venduta o no: affitto, utenze di
+   base, personale fisso. Quindi non si conta sulle notti vendute ma su TUTTE
+   le camere, per i mesi coperti dal periodo. Si inserisce per camera e per
+   mese perche' e' cosi' che arrivano le bollette e gli affitti. */
+function _pfFixedTotal(structKey, perCameraMese, daYmd, aYmd){
+  if (perCameraMese == null) return null;
+  let camere = 0;
+  for (const id of structIdsFor(structKey)) camere += (CFG.structures[id] || {}).roomsTotal || 0;
+  const gg = Math.max(0, Math.round((ymdToDate(aYmd) - ymdToDate(daYmd)) / 86400000) + 1);
+  return perCameraMese * camere * gg * 12 / 365;
+}
+function _pfRooms(structKey){
+  let camere = 0;
+  for (const id of structIdsFor(structKey)) camere += (CFG.structures[id] || {}).roomsTotal || 0;
+  return camere;
+}
 function profitActual(structKey, daYmd, aYmd){
   const keys = new Set(structKeysFor(structKey));
   const cfg = profitCfg(structKey);
@@ -10981,11 +10998,19 @@ function profitActual(structKey, daYmd, aYmd){
   });
   const comm = righe.reduce((s, r) => s + r.comm, 0);
   const costo = (cfg.roomCost != null) ? cfg.roomCost * rn : null;
+  const fisso = _pfFixedTotal(structKey, cfg.fixedCost, daYmd, aYmd);
   const netto = lordo - comm;
-  return { righe, rn, lordo, comm, netto,
+  /* Due passaggi distinti: dopo il costo variabile, e poi dopo quello fisso.
+     Tenerli separati e' il punto: il primo segue le notti vendute, il secondo no. */
+  const dopoVar = netto - (costo || 0);
+  const haUscite = (costo != null || fisso != null);
+  const guadagno = haUscite ? dopoVar - (fisso || 0) : null;
+  return { righe, rn, lordo, comm, netto, dopoVar,
+           camere: _pfRooms(structKey),
            roomCost: cfg.roomCost, costo,
-           guadagno: (costo != null) ? netto - costo : null,
-           margine: (costo != null && lordo > 0) ? (netto - costo) / lordo : null };
+           fixedCost: cfg.fixedCost, fisso,
+           guadagno,
+           margine: (haUscite && lordo > 0) ? guadagno / lordo : null };
 }
 /* Lo scenario: tariffa lorda obiettivo, occupazione obiettivo e mix per canale.
    Stessa catena del consuntivo, cosi' i due numeri sono confrontabili. */
@@ -11010,12 +11035,17 @@ function profitScenario(structKey, daYmd, aYmd, sc){
   });
   const comm = righe.reduce((s, r) => s + r.comm, 0);
   const costo = (cfg.roomCost != null) ? cfg.roomCost * rn : null;
+  const fisso = (cfg.fixedCost != null) ? cfg.fixedCost * camere * g * 12 / 365 : null;
   const netto = lordo - comm;
+  const dopoVar = netto - (costo || 0);
+  const haUscite = (costo != null || fisso != null);
+  const guadagno = haUscite ? dopoVar - (fisso || 0) : null;
   const sommaMix = Object.keys(mix).reduce((s, ch) => s + (+mix[ch] || 0), 0);
-  return { righe, rn, lordo, comm, netto, cap, camere, giorni: g,
+  return { righe, rn, lordo, comm, netto, dopoVar, cap, camere, giorni: g,
            roomCost: cfg.roomCost, costo,
-           guadagno: (costo != null) ? netto - costo : null,
-           margine: (costo != null && lordo > 0) ? (netto - costo) / lordo : null,
+           fixedCost: cfg.fixedCost, fisso,
+           guadagno,
+           margine: (haUscite && lordo > 0) ? guadagno / lordo : null,
            sommaMix: sommaMix, mixOk: Math.abs(sommaMix - 100) < 0.5 };
 }
 /* La tab Profit. Due blocchi: quello che e' successo e quello che potrebbe
@@ -11033,7 +11063,8 @@ function renderProfit(){
      e mix sono annuali, e su un pezzo d'anno la proiezione a 365 giorni non
      vuol dire niente. Due date libere invitavano a sbagliare. */
   if (!PF_FROM){ const y = new Date(TODAY).getFullYear(); PF_FROM = y*10000+101; PF_TO = y*10000+1231; }
-  const yi = document.getElementById('pf-year'), ci = document.getElementById('pf-cost');
+  const yi = document.getElementById('pf-year'), ci = document.getElementById('pf-cost'),
+        fi = document.getElementById('pf-fixed');
   if (yi){
     /* gli anni che i dati coprono davvero, piu' quello in corso */
     const anni = new Set([new Date(TODAY).getFullYear()]);
@@ -11055,6 +11086,7 @@ function renderProfit(){
   }
   const cfg = profitCfg(sk);
   if (ci) ci.value = (cfg.roomCost != null) ? cfg.roomCost : '';
+  if (fi) fi.value = (cfg.fixedCost != null) ? cfg.fixedCost : '';
   const A = profitActual(sk, PF_FROM, PF_TO);
   const r2 = n => n.toFixed(1);
   let h = '<table class="data" style="width:100%"><thead><tr>'
@@ -11077,13 +11109,27 @@ function renderProfit(){
      + '<td><b>' + _pfEur(A.lordo) + '</b></td>'
      + '<td style="color:#a83b3b"><b>−' + _pfEur(A.comm) + '</b></td>'
      + '<td style="color:#a83b3b"><b>' + (A.costo != null ? '−' + _pfEur(A.costo) : '—') + '</b></td>'
-     + '<td><b>' + _pfEur(A.guadagno != null ? A.guadagno : A.netto) + '</b></td></tr>';
+     + '<td><b>' + _pfEur(A.costo != null ? A.dopoVar : A.netto) + '</b></td></tr>';
+  /* Il fisso non si puo' spalmare sui canali senza inventare: sta sotto, da solo. */
+  if (A.fisso != null){
+    h += '<tr><td style="text-align:left" colspan="6">Fixed cost'
+       + '<span style="color:var(--ink-3)"> · ' + A.camere + ' rooms × ' + _pfEur(A.fixedCost) + ' a month</span></td>'
+       + '<td style="color:#a83b3b">−' + _pfEur(A.fisso) + '</td>'
+       + '<td style="color:var(--ink-3)">—</td></tr>';
+    h += '<tr class="total"><td style="text-align:left" colspan="6"><b>Profit</b></td>'
+       + '<td></td><td style="font-weight:700;color:' + (A.guadagno >= 0 ? '#2e7d6b' : '#a83b3b') + '">'
+       + _pfEur(A.guadagno) + '</td></tr>';
+  }
   h += '</tbody></table>';
-  if (A.roomCost == null){
-    h += '<p style="margin:10px 0 0 0;font-size:12.5px;color:#7a4f1c">Set the <b>cost per occupied room night</b> above and the last column becomes real profit. Without it you are looking at revenue after commission only.</p>';
+  if (A.roomCost == null && A.fixedCost == null){
+    h += '<p style="margin:10px 0 0 0;font-size:12.5px;color:#7a4f1c">Set the <b>cost per occupied room night</b> and the <b>fixed cost per room</b> above and the last column becomes real profit. Without them you are looking at revenue after commission only.</p>';
   } else {
     h += '<p style="margin:10px 0 0 0;font-size:12.5px;color:var(--ink-2)">Commission took <b>' + r2(A.lordo > 0 ? A.comm/A.lordo*100 : 0) + '%</b> of the gross'
-       + ' and the rooms cost <b>' + _pfEur(A.costo) + '</b>. What is left is <b>' + _pfEur(A.guadagno) + '</b>, a margin of <b>' + r2(A.margine*100) + '%</b>.</p>';
+       + (A.costo != null ? ', the rooms cost <b>' + _pfEur(A.costo) + '</b>' : '')
+       + (A.fisso != null ? ' and the fixed cost is <b>' + _pfEur(A.fisso) + '</b>' : '')
+       + '. What is left is <b>' + _pfEur(A.guadagno) + '</b>, a margin of <b>' + r2(A.margine*100) + '%</b>'
+       + (A.fisso != null && A.rn > 0 ? ', which is <b>' + _pfEur(A.guadagno / A.rn) + '</b> a room night sold' : '')
+       + '.</p>';
   }
   host.innerHTML = h;
   /* ---------------- scenario ---------------- */
@@ -11140,6 +11186,8 @@ function renderProfit(){
     y += riga('Commission', P2.comm, A2.comm, _pfEur, false, 'More revenue through the channels means more commission, even at the same rates.');
     if (A2.costo != null && P2.costo != null)
       y += riga('Room cost', P2.costo, A2.costo, _pfEur, false, 'Selling more nights costs more: the cost follows the nights, not the price.');
+    if (A2.fisso != null && P2.fisso != null)
+      y += riga('Fixed cost', P2.fisso, A2.fisso, _pfEur, false, 'It does not follow the nights: it is there whether the room is sold or not. Over the same days of two years it barely moves, so what changes above it is what changed.');
     const gA = (A2.guadagno != null) ? A2.guadagno : A2.netto;
     const gP = (P2.guadagno != null) ? P2.guadagno : P2.netto;
     y += '<tr class="total">' + riga(A2.guadagno != null ? '<b>What is left</b>' : '<b>Net of commission</b>', gP, gA, _pfEur, true).replace(/^<tr>|<\/tr>$/g,'') + '</tr>';
@@ -11243,7 +11291,9 @@ function renderProfit(){
     ap.dataset.wired = '1';
     ap.addEventListener('click', () => {
       const c = document.getElementById('pf-cost').value;
-      profitSetCfg(CURRENT_STRUCT, { roomCost: (c === '' ? null : +c) });
+      const f = (document.getElementById('pf-fixed') || {}).value;
+      profitSetCfg(CURRENT_STRUCT, { roomCost: (c === '' ? null : +c),
+                                     fixedCost: (f == null || f === '') ? null : +f });
       renderProfit();
     });
   }
