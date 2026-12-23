@@ -22,7 +22,7 @@
    "sto guardando il codice nuovo o quello in cache?". Si legge nel pannello
    di sincronizzazione (clic sul chip in alto) alla voce "Code version".
    DA AGGIORNARE a ogni modifica di engine.js. */
-const ENGINE_BUILD = '2026-12-22a · Profit: costo fisso per camera accanto a quello per notte occupata, su righe separate';
+const ENGINE_BUILD = '2026-12-22b · Profit: costo fisso per camera al giorno su tutto l inventario, accanto al variabile sulle sole vendute';
 const RMES_CLOUD = (function(){
   // Chiavi localStorage da sincronizzare (decisioni + config).
   const SYNC_KEYS = [
@@ -10952,15 +10952,17 @@ function profitSetCfg(structKey, patch){
 /* Il consuntivo: per ogni canale notti, ricavo lordo, commissione, netto.
    Periodo per data di SOGGIORNO, perche' il costo camera si paga sulla notte. */
 /* Il costo fisso sta li' che la camera sia venduta o no: affitto, utenze di
-   base, personale fisso. Quindi non si conta sulle notti vendute ma su TUTTE
-   le camere, per i mesi coperti dal periodo. Si inserisce per camera e per
-   mese perche' e' cosi' che arrivano le bollette e gli affitti. */
-function _pfFixedTotal(structKey, perCameraMese, daYmd, aYmd){
-  if (perCameraMese == null) return null;
+   base, personale fisso. Quindi non si conta sulle notti VENDUTE ma su tutte
+   le camere dell'inventario, per ogni giorno del periodo - comprese le notti
+   rimaste vuote, che e' esattamente il punto. Si inserisce per camera e per
+   giorno: e' la stessa unita' del costo variabile, cosi' i due numeri si
+   possono mettere uno accanto all'altro senza conti in mezzo. */
+function _pfFixedTotal(structKey, perCameraGiorno, daYmd, aYmd){
+  if (perCameraGiorno == null) return null;
   let camere = 0;
   for (const id of structIdsFor(structKey)) camere += (CFG.structures[id] || {}).roomsTotal || 0;
   const gg = Math.max(0, Math.round((ymdToDate(aYmd) - ymdToDate(daYmd)) / 86400000) + 1);
-  return perCameraMese * camere * gg * 12 / 365;
+  return perCameraGiorno * camere * gg;
 }
 function _pfRooms(structKey){
   let camere = 0;
@@ -11035,7 +11037,7 @@ function profitScenario(structKey, daYmd, aYmd, sc){
   });
   const comm = righe.reduce((s, r) => s + r.comm, 0);
   const costo = (cfg.roomCost != null) ? cfg.roomCost * rn : null;
-  const fisso = (cfg.fixedCost != null) ? cfg.fixedCost * camere * g * 12 / 365 : null;
+  const fisso = (cfg.fixedCost != null) ? cfg.fixedCost * camere * g : null;
   const netto = lordo - comm;
   const dopoVar = netto - (costo || 0);
   const haUscite = (costo != null || fisso != null);
@@ -11113,7 +11115,7 @@ function renderProfit(){
   /* Il fisso non si puo' spalmare sui canali senza inventare: sta sotto, da solo. */
   if (A.fisso != null){
     h += '<tr><td style="text-align:left" colspan="6">Fixed cost'
-       + '<span style="color:var(--ink-3)"> · ' + A.camere + ' rooms × ' + _pfEur(A.fixedCost) + ' a month</span></td>'
+       + '<span style="color:var(--ink-3)"> · ' + A.camere + ' rooms, every day, sold or not</span></td>'
        + '<td style="color:#a83b3b">−' + _pfEur(A.fisso) + '</td>'
        + '<td style="color:var(--ink-3)">—</td></tr>';
     h += '<tr class="total"><td style="text-align:left" colspan="6"><b>Profit</b></td>'
