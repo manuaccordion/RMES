@@ -2761,7 +2761,7 @@ table.data.sell-table .sell-drill{
 
         <p style="margin:12px 0 4px 0;font-weight:700;color:#5a3a14">The whole thing on one real night</p>
         <div style="margin:4px 0 12px 0;padding:10px 14px;background:#fbfaf6;border:1px solid var(--line);border-radius:6px;font-family:'DM Mono',monospace;font-size:11.5px;line-height:1.7">
-          Firenze &middot; Saturday 12/09/2026 &middot; Camera Matrimoniale Deluxe &middot; 42 days out<br>
+          Firenze &middot; Saturday 12/09/2026 &middot; Camera Matrimoniale Classic &middot; 42 days out<br>
           <span style="opacity:.65">weight</span> &nbsp;= 1 &minus; 42/90 = <b>0.533</b> &rarr; recent 53.3% &middot; last year 46.7%<br>
           <span style="opacity:.65">recent</span> &nbsp;= 2.250 RN avg over 12 Saturdays &middot; ADR &euro;248<br>
           <span style="opacity:.65">LY Sep</span> = 2.750 RN avg over 4 Saturdays &middot; ADR &euro;243<br>
@@ -2825,7 +2825,7 @@ table.data.sell-table .sell-drill{
         <p style="margin:0 0 8px 0">Simple multiplication. The number you see in the "YTD + Forecast" column.</p>
 
         <div style="margin:10px 0;padding:10px 12px;background:#fbfdfb;border-left:3px solid #4a7c59;font-size:12.5px;line-height:1.6">
-          <p style="margin:0 0 6px 0"><b>Concrete example — Firenze Suite, July 2026</b> (3 RT: Camera Matrimoniale Deluxe, Suite con Terrazza, Suite)</p>
+          <p style="margin:0 0 6px 0"><b>Concrete example — Firenze Suite, July 2026</b> (6 RT: Camera Matrimoniale Classic, Deluxe, Suite Executive, Junior Suite con Giardino, Suite con Giardino, Appartamento Duplex con Giardino)</p>
           <ul style="margin:0 0 6px 18px">
             <li>Final LY (July 2025 close): 182 RN, €33,357 revenue (ADR €183).</li>
             <li>Currently OTB: 42 RN, €9,064 revenue.</li>
@@ -2898,6 +2898,11 @@ table.data.sell-table .sell-drill{
         <details style="margin:4px 18px 10px 18px"><summary style="cursor:pointer;font-size:12.5px;color:#7a4f1c;font-weight:600;padding:4px 0">Full detail — open only if you need it</summary>
       <div class="panel-body" style="padding:0 18px 18px 18px;line-height:1.55">
         <p>OCC broken down by Room Type. Used to spot RTs that book early vs late and the actual price/RT mix.</p>
+
+        <p style="margin:10px 0 6px 0;font-weight:700;color:#5a3a14">Firenze Suite: the categories were renamed, the history was translated</p>
+        <p style="margin:0 0 6px 0">The PMS split Firenze Suite's three categories into six. Still eight units, but the four <i>Camera Matrimoniale Deluxe</i> became <b>Camera Matrimoniale Classic</b> (2), <b>Deluxe</b> (1) and <b>Appartamento Duplex con Giardino</b> (1); the two <i>Suite</i> became <b>Suite Executive</b> (2); and the two <i>Suite con Terrazza</i> became <b>Junior Suite con Giardino</b> (1) and <b>Suite con Giardino</b> (1). The base room type is now <b>Camera Matrimoniale Classic</b>, so every supplement is measured over that.</p>
+        <p style="margin:0 0 6px 0">The 2024 and 2025 bookings still carry the old names, so they are translated into the new ones as the data loads. Where one old name maps to one new name the translation is exact. Where a category split, nobody can know which of the new ones a 2024 booking belonged to, so those bookings are shared out in proportion to the rooms &mdash; always the same way, so the figures do not move between one reload and the next. It matters less than it sounds: inside each old block the room types sell within about 7% of each other.</p>
+        <p style="margin:0 0 6px 0">One consequence worth knowing. The Base Price anchor reads the base room type only, and the base is now 2 rooms where it used to be 4, so it rests on about <b>9 past bookings per date instead of 18</b>. That is still enough on eleven months out of twelve; in February it drops below three and the calculation falls back to the whole month, as it always has when observations are thin.</p>
         <h4 style="margin:12px 0 6px 0;color:#5a3a14">Monthly table by Room Type</h4>
         <p>Each room type carries <b>three pairs of OCC and ADR</b>, so you can see where you are, where you were, and where last year ended up:</p>
         <ul style="margin:6px 0 8px 18px">
@@ -3025,14 +3030,14 @@ table.data.sell-table .sell-drill{
         <p style="margin:0 0 4px 0;font-weight:700;color:#5a3a14">What the colours tell you</p>
         <p style="margin:0 0 6px 0">Two things are colour-coded, both to answer a question that would otherwise need reading numbers and dates.</p>
         <p style="margin:0 0 6px 0"><b>In Last sold, how old the sale is.</b> Full green within a week, light green within a month, grey and faded between one and three months, faded only beyond that. A price from yesterday describes today's market; one from six months ago is history.</p>
-        <p style="margin:0 0 6px 0"><b>In the supplement columns, how far the date sits from the usual.</b> The colour does not repeat the sign &mdash; that is already in the number &mdash; it says whether this date is out of the ordinary for that room type: &#9650; full green beyond +35% of the period median, light green from +15%, light red from &minus;15%, &#9660; full red beyond &minus;35%. If Suite con Terrazza usually runs at +&euro;50 over the range, a date at +&euro;82 is flagged and the tooltip reads <i>this date is +64%</i>.</p>
+        <p style="margin:0 0 6px 0"><b>In the supplement columns, how far the date sits from the usual.</b> The colour does not repeat the sign &mdash; that is already in the number &mdash; it says whether this date is out of the ordinary for that room type: &#9650; full green beyond +35% of the period median, light green from +15%, light red from &minus;15%, &#9660; full red beyond &minus;35%. If Suite con Giardino usually runs at +&euro;50 over the range, a date at +&euro;82 is flagged and the tooltip reads <i>this date is +64%</i>.</p>
         <p style="margin:0 0 10px 0;font-size:12.5px;color:#666"><i>The reference is the <b>median</b> of the visible dates, not the mean, so one odd date does not move the yardstick. Row highlighting for recent pickup was removed when these two came in: three simultaneous signals meant none of them stood out.</i></p>
 
         <p style="margin:0 0 6px 0">Each room type also gets its own column, showing the <b>suggested supplement in euros</b> over the base room &mdash; that is how prices are actually loaded:</p>
         <div style="margin:4px 0 12px 0;padding:9px 13px;background:#fbfaf6;border:1px solid var(--line);border-radius:6px;font-family:'DM Mono',monospace;font-size:11.5px;line-height:1.7">
-          Suggested supplement over Camera Matrimoniale Deluxe (&euro;220):<br>
-          &nbsp;&nbsp;Suite con Terrazza: +&euro;71<br>
-          &nbsp;&nbsp;Suite: +&euro;56
+          Suggested supplement over Camera Matrimoniale Classic (&euro;220):<br>
+          &nbsp;&nbsp;Suite con Giardino: +&euro;71<br>
+          &nbsp;&nbsp;Suite Executive: +&euro;56
         </div>
 
         <p style="margin:0 0 4px 0;font-weight:700;color:#5a3a14">Are the configured supplements still right?</p>

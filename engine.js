@@ -22,7 +22,7 @@
    "sto guardando il codice nuovo o quello in cache?". Si legge nel pannello
    di sincronizzazione (clic sul chip in alto) alla voce "Code version".
    DA AGGIORNARE a ogni modifica di engine.js. */
-const ENGINE_BUILD = '2026-12-22b · Profit: costo fisso per camera al giorno su tutto l inventario, accanto al variabile sulle sole vendute';
+const ENGINE_BUILD = '2026-12-24a · Firenze Suite: sei categorie al posto di tre, base su Camera Matrimoniale Classic, storico 2024-2025 tradotto sui nomi nuovi';
 const RMES_CLOUD = (function(){
   // Chiavi localStorage da sincronizzare (decisioni + config).
   const SYNC_KEYS = [
@@ -1149,8 +1149,10 @@ const CFG = {
   fiscal: { startYM: 202605, endYM: 202704, label: 'May 2026 → Apr 2027' },
   structures: {
     firenze:  { key:'Firenze Suite', label:'Firenze Suite', color:'#8b6f47',
-                rooms:{'Camera Matrimoniale Deluxe':4,'Suite con Terrazza':2,'Suite':2},
-                baseRT:'Camera Matrimoniale Deluxe',
+                rooms:{'Camera Matrimoniale Classic':2,'Deluxe':1,'Suite Executive':2,
+                       'Junior Suite con Giardino':1,'Suite con Giardino':1,
+                       'Appartamento Duplex con Giardino':1},
+                baseRT:'Camera Matrimoniale Classic',
                 roomsTotal:8, rnYear:2920,
                 budgetTotal:501506.72,
                 budgetByMonth:{
@@ -1312,6 +1314,13 @@ function parseCSV(text){
 }
 /* -------- ROOM TYPE NORMALIZE -------- */
 const ROOM_NORMALIZE = {
+  /* Firenze Suite, categorie nuove dal 2026. Vanno dichiarate qui una per una:
+     le regole generiche piu' sotto le riscriverebbero in modo diverso. */
+  'camera matrimoniale classic':'Camera Matrimoniale Classic',
+  'suite executive':'Suite Executive',
+  'junior suite con giardino':'Junior Suite con Giardino',
+  'suite con giardino':'Suite con Giardino',
+  'appartamento duplex con giardino':'Appartamento Duplex con Giardino',
   'suite con terrazza':'Suite con Terrazza',
   'suite con terrazzo':'Suite con Terrazza',
   'camera matrimoniale deluxe':'Camera Matrimoniale Deluxe',
@@ -1787,6 +1796,7 @@ function loadData(csvText){
     }
     const _validRoomsSet = _structKeyForRooms ? _structRoomsCache[_structKeyForRooms] : null;
     let alloggi = (r['Alloggi']||'').split(',').map(s=>normRoom(s)).filter(Boolean);
+    alloggi = _rtStorico(_structKeyForRooms, alloggi, r['numero di riferimento']);
     const _alloggiRaw = (r['Alloggi']||'');
     // "CAMERA VIRTUALE PER SPOSTAMENTI" = segnaposto Beddy usato quando si sposta un ospite:
     // è un DOPPIONE tecnico (l'ospite occupa già una camera reale). Il suo revenue è reale e va
@@ -2350,6 +2360,44 @@ function structRoomsFor(sel){
   const out = {};
   for (const _sk of structIdsFor(sel)){ Object.assign(out, CFG.structures[_sk].rooms); }
   return out;
+}
+/* Firenze Suite ha rinominato le categorie nel PMS: tre nomi sono diventati sei,
+   e il vecchio blocco da 4 "Camera Matrimoniale Deluxe" si e' spezzato in tre
+   categorie diverse. Lo storico 2024-2025 porta ancora i nomi vecchi, quindi
+   senza una traduzione le due ere non si confrontano e meta' dello storico
+   finisce in 'Other'.
+   Dove il vecchio nome corrisponde a UNO solo dei nuovi la traduzione e' esatta.
+   Dove si e' spezzato non si puo' sapere a quale nuova categoria appartenesse
+   una singola prenotazione del 2024: si ripartisce in proporzione alle camere,
+   in modo STABILE - la stessa prenotazione finisce sempre nella stessa
+   categoria, cosi' i numeri non ballano fra un caricamento e l'altro.
+   Gli ADR osservati nel 2026 dentro ogni blocco stanno in un 7%
+   (Classic 198, Duplex 193, Deluxe 185; Junior Suite 249, Suite giardino 246),
+   quindi come si ripartisce sposta pochissimo le medie. */
+const _RT_STORICO = {
+  firenze: {
+    'Suite': ['Suite Executive', 'Suite Executive'],
+    'Suite con Terrazza': ['Junior Suite con Giardino', 'Suite con Giardino'],
+    'Camera Matrimoniale Deluxe': ['Camera Matrimoniale Classic', 'Camera Matrimoniale Classic',
+                                   'Deluxe', 'Appartamento Duplex con Giardino']
+  }
+};
+function _rtStabile(seme){
+  /* hash corto e deterministico: serve solo a distribuire sempre allo stesso modo */
+  let h = 0;
+  const t = String(seme || '');
+  for (let i = 0; i < t.length; i++) h = ((h << 5) - h + t.charCodeAt(i)) | 0;
+  return Math.abs(h);
+}
+function _rtStorico(structKey, alloggi, ref){
+  const mappa = _RT_STORICO[structKey];
+  if (!mappa || !alloggi || !alloggi.length) return alloggi;
+  return alloggi.map((rt, i) => {
+    const dest = mappa[rt];
+    if (!dest) return rt;
+    if (dest.length === 1) return dest[0];
+    return dest[_rtStabile(ref + '#' + i + '#' + rt) % dest.length];
+  });
 }
 /* Inventario time-aware per Palazzo Alfani:
    - Fino al 31/01/2025: 4 Classic, 4 Superior, 0 Junior Suite, 1 Deluxe (9 camere, JS faceva parte della Classic)
