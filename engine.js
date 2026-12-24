@@ -22,7 +22,7 @@
    "sto guardando il codice nuovo o quello in cache?". Si legge nel pannello
    di sincronizzazione (clic sul chip in alto) alla voce "Code version".
    DA AGGIORNARE a ogni modifica di engine.js. */
-const ENGINE_BUILD = '2026-12-24a · Firenze Suite: sei categorie al posto di tre, base su Camera Matrimoniale Classic, storico 2024-2025 tradotto sui nomi nuovi';
+const ENGINE_BUILD = '2026-12-24d · Firenze Suite: scala delle tipologie dalla piu economica alla piu cara, override supplemento spostato su Suite Executive';
 const RMES_CLOUD = (function(){
   // Chiavi localStorage da sincronizzare (decisioni + config).
   const SYNC_KEYS = [
@@ -1796,7 +1796,7 @@ function loadData(csvText){
     }
     const _validRoomsSet = _structKeyForRooms ? _structRoomsCache[_structKeyForRooms] : null;
     let alloggi = (r['Alloggi']||'').split(',').map(s=>normRoom(s)).filter(Boolean);
-    alloggi = _rtStorico(_structKeyForRooms, alloggi, r['numero di riferimento']);
+    alloggi = _rtStoricoProvvisorio(_structKeyForRooms, alloggi);
     const _alloggiRaw = (r['Alloggi']||'');
     // "CAMERA VIRTUALE PER SPOSTAMENTI" = segnaposto Beddy usato quando si sposta un ospite:
     // è un DOPPIONE tecnico (l'ospite occupa già una camera reale). Il suo revenue è reale e va
@@ -1909,6 +1909,14 @@ function loadData(csvText){
       d.setDate(d.getDate()+1);
     }
     b.stayYmds = arr;
+  }
+  _rtStoricoPerSlot();
+  /* la categoria e' cambiata, quindi l'indice per struttura+camera va rifatto */
+  _BOOKINGS_BY_SR = {};
+  for (const b of BOOKINGS){
+    const k = b.structKey + '|' + b.room;
+    if (!_BOOKINGS_BY_SR[k]) _BOOKINGS_BY_SR[k] = [];
+    _BOOKINGS_BY_SR[k].push(b);
   }
 }
 let _BOOKINGS_BY_STRUCT = null;
@@ -2376,28 +2384,130 @@ function structRoomsFor(sel){
    quindi come si ripartisce sposta pochissimo le medie. */
 const _RT_STORICO = {
   firenze: {
-    'Suite': ['Suite Executive', 'Suite Executive'],
-    'Suite con Terrazza': ['Junior Suite con Giardino', 'Suite con Giardino'],
+    /* vecchio nome -> le camere nuove che ne sono uscite, una voce per camera */
+    'Suite':                      ['Suite Executive', 'Suite Executive'],
+    'Suite con Terrazza':         ['Junior Suite con Giardino', 'Suite con Giardino'],
     'Camera Matrimoniale Deluxe': ['Camera Matrimoniale Classic', 'Camera Matrimoniale Classic',
                                    'Deluxe', 'Appartamento Duplex con Giardino']
   }
 };
+/* Primo passaggio, dentro il loader: serve solo a far riconoscere la riga come
+   camera dell'inventario, altrimenti finirebbe in 'Other' e sparirebbe dalle
+   viste per tipologia. Mette tutte le righe del blocco sulla PRIMA delle camere
+   nuove; quale sia davvero lo decide _rtStoricoPerSlot, che a quel punto conosce
+   le notti e puo' rispettare la capienza. */
+function _rtStoricoProvvisorio(structKey, alloggi){
+  const mappa = _RT_STORICO[structKey];
+  if (!mappa || !alloggi || !alloggi.length) return alloggi;
+  return alloggi.map(rt => (mappa[rt] ? mappa[rt][0] : rt));
+}
+/* hash corto e deterministico: distribuisce sempre allo stesso modo */
 function _rtStabile(seme){
-  /* hash corto e deterministico: serve solo a distribuire sempre allo stesso modo */
   let h = 0;
   const t = String(seme || '');
   for (let i = 0; i < t.length; i++) h = ((h << 5) - h + t.charCodeAt(i)) | 0;
   return Math.abs(h);
 }
-function _rtStorico(structKey, alloggi, ref){
-  const mappa = _RT_STORICO[structKey];
-  if (!mappa || !alloggi || !alloggi.length) return alloggi;
-  return alloggi.map((rt, i) => {
-    const dest = mappa[rt];
-    if (!dest) return rt;
-    if (dest.length === 1) return dest[0];
-    return dest[_rtStabile(ref + '#' + i + '#' + rt) % dest.length];
-  });
+/* Secondo passaggio, a notti calcolate: la ripartizione vera.
+   Il vecchio blocco da 4 camere "Camera Matrimoniale Deluxe" si e' spezzato in
+   Classic 2 + Deluxe 1 + Duplex 1. Spartire le prenotazioni a sorteggio rispetta
+   le proporzioni sul totale ma NON la capienza della singola notte: due
+   prenotazioni finite sulla Deluxe, che e' una camera sola, danno 200% di
+   occupazione quella notte. Quindi si assegna come si assegnano le camere vere:
+   tante caselle quante erano le camere del blocco, ogni prenotazione prende la
+   prima casella libera per TUTTE le sue notti, e la casella dice la categoria.
+   Le prenotazioni si scorrono in ordine di arrivo, cosi' il risultato non
+   dipende dall'ordine del file ed e' sempre lo stesso. */
+function _rtStoricoPerSlot(){
+  for (const structKey in _RT_STORICO){
+    const mappa = _RT_STORICO[structKey];
+    for (const vecchio in mappa){
+      const caselle = mappa[vecchio];
+      const quante = caselle.length;
+      /* Le righe del blocco sono tutte quelle che portano UNA QUALSIASI delle
+         sue categorie: cosi' la ripartizione si puo' rifare da capo quante
+         volte si vuole e da' sempre lo stesso risultato. Guardare solo la
+         prima casella, o fidarsi di un segno gia' messo, renderebbe la
+         funzione non ripetibile: a un secondo caricamento ripartirebbe con le
+         caselle vuote e ammasserebbe tutto nella stessa.
+         Le categorie dei tre blocchi non si sovrappongono, quindi un blocco
+         non puo' rubare righe a un altro.
+         Solo lo storico: dal 2026 il PMS manda gia' le categorie giuste. */
+      const daSpartire = BOOKINGS.filter(b => b.structKey === structKey
+        && caselle.indexOf(b.room) >= 0 && b.stayYmds && b.stayYmds.length
+        && b.stayYmds[0] < 20260101
+        /* Una prenotazione cancellata non occupa la camera, e la camera
+           virtuale e' un doppione tecnico di uno spostamento: se le si lascia
+           prendere una casella, bloccano le prenotazioni vere e il blocco
+           sembra pieno quando non lo e'. */
+        && !b.cancelled && !b.virtualRoom);
+      daSpartire.sort((a, b) => (a.stayYmds[0] - b.stayYmds[0])
+        || (String(a.ref) < String(b.ref) ? -1 : 1));
+      /* Quante prenotazioni insistono su ogni notte, casella per casella.
+         Serve un conteggio e non un semplice elenco: nelle poche notti gia'
+         in overbooking una casella puo' tenerne due, e quando una se ne va la
+         notte non torna libera. */
+      const occupate = [];
+      for (let i = 0; i < quante; i++) occupate.push(new Map());
+      const libera = (i, b) => {
+        for (const y of b.stayYmds) if (occupate[i].get(y)) return false;
+        return true;
+      };
+      const metti = (i, b) => { for (const y of b.stayYmds) occupate[i].set(y, (occupate[i].get(y) || 0) + 1); };
+      const togli = (i, b) => { for (const y of b.stayYmds){ const n = (occupate[i].get(y) || 0) - 1;
+        if (n > 0) occupate[i].set(y, n); else occupate[i].delete(y); } };
+
+      /* Primo giro, in ordine di arrivo: ognuna prende la prima casella libera
+         per TUTTE le sue notti. Le caselle sono in ordine di preferenza, quindi
+         si riempie prima la Classic, poi la Deluxe, poi il Duplex. */
+      for (const b of daSpartire){
+        let scelta = -1;
+        for (let i = 0; i < quante && scelta < 0; i++) if (libera(i, b)) scelta = i;
+        /* Nessuna casella libera: quella notte il blocco era gia' oltre la sua
+           capienza anche coi nomi vecchi - spostamenti di camera o overbooking
+           veri, poche notti l'anno. La riga non si butta: si mette dove urta
+           MENO, cioe' nella casella con meno notti in conflitto con questa
+           prenotazione. Guardare solo quale casella e' piu' vuota in generale
+           ammasserebbe tutti gli overbooking nello stesso posto, trasformando
+           una notte sola in decine. */
+        if (scelta < 0){
+          scelta = 0;
+          let menoUrti = Infinity;
+          for (let i = 0; i < quante; i++){
+            let urti = 0;
+            for (const y of b.stayYmds) if (occupate[i].get(y)) urti++;
+            if (urti < menoUrti || (urti === menoUrti && occupate[i].size < occupate[scelta].size)){
+              menoUrti = urti; scelta = i;
+            }
+          }
+        }
+        metti(scelta, b);
+        b._rtSlot = scelta;
+        b.room = caselle[scelta];
+      }
+
+      /* Perche' NON c'e' un secondo giro che fa risalire le prenotazioni verso
+         la Classic: e' stato provato e non sposta nulla, ed e' dimostrabile.
+         Assegnando in ordine di arrivo, una prenotazione finisce sulla Deluxe
+         o sul Duplex solo se la Classic era piena la sua PRIMA notte; quella
+         notte resta piena, quindi la prenotazione non potrebbe comunque
+         spostarsi senza cambiare camera a meta' soggiorno, che non si fa.
+         Esempio reale: la 07406646E5 entra l'1 giugno 2024 col blocco pieno
+         (4 su 4, Classic 2 su 2) e prende il Duplex; il 3 giugno resta sola e
+         la Classic e' libera, ma se la tiene fino al 4. Per questo nelle notti
+         con una sola camera venduta qualcuna non sta sulla Classic: non e' la
+         preferenza che non funziona, e' il soggiorno che non si spezza. */
+      /* Le cancellate e le virtuali non entrano nella ripartizione ma devono
+         comunque finire su una categoria dell'inventario, altrimenti
+         sparirebbero dalle viste per tipologia. Si spalmano in proporzione
+         alle camere, in modo stabile: non occupano niente, quindi la capienza
+         non c'entra. */
+      const fuoriGara = BOOKINGS.filter(b => b.structKey === structKey
+        && caselle.indexOf(b.room) >= 0 && b.stayYmds && b.stayYmds.length
+        && b.stayYmds[0] < 20260101 && (b.cancelled || b.virtualRoom));
+      for (const b of fuoriGara) b.room = caselle[_rtStabile(String(b.ref)) % quante];
+    }
+  }
 }
 /* Inventario time-aware per Palazzo Alfani:
    - Fino al 31/01/2025: 4 Classic, 4 Superior, 0 Junior Suite, 1 Deluxe (9 camere, JS faceva parte della Classic)
@@ -3092,8 +3202,15 @@ function _rtOccTotCell(occ, structKey, year, monthsSel, extraCls){
    per struttura; le tipologie non elencate restano in coda nell'ordine originale.
    Tocca SOLO questa tab (aggRoomType la usa solo renderRT): baseRT, Base Price e
    supplementi continuano a leggere il CFG. */
+/* L'ordine in cui le tipologie si leggono ovunque: dalla piu' economica alla
+   piu' cara, cosi' la scala dei prezzi si vede a colpo d'occhio e i supplementi
+   sulla base crescono scendendo l'elenco. E' una decisione commerciale, non si
+   deduce dai dati: una categoria puo' vendere sotto il suo posto in scala
+   proprio perche' e' prezzata male, ed e' quello che si vuole vedere. */
 const RT_ORDINE_VISTA = {
   alfani: ['Junior Suite', 'Classic', 'Superior', 'Deluxe'],
+  firenze: ['Camera Matrimoniale Classic', 'Deluxe', 'Suite Executive',
+            'Junior Suite con Giardino', 'Appartamento Duplex con Giardino', 'Suite con Giardino'],
 };
 function rtOrdineVista(structKey, lista){
   const ord = RT_ORDINE_VISTA[structKey];
@@ -17417,8 +17534,10 @@ function aggPricingDaily(sel, startYmdNum, rangeDays){
   const HIGH_SEASON = isCondotta
     ? new Set([5,6,7,9,10])
     : new Set([5,6,9,10]);   // Firenze + Alfani
+  /* 'Suite' non esiste piu': con la rinomina del PMS e' diventata
+     'Suite Executive', una a una, quindi l'override la segue. */
   const SUPP_OVERRIDE_FS = {
-    'Suite': { alta: 20 },
+    'Suite Executive': { alta: 20 },
   };
   const SUPP_OVERRIDE_C16 = {};
   /* Junior Suite: categoria PIU' BASSA della Classic, fissata a -10 euro tutto
