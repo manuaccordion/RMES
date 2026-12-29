@@ -1715,13 +1715,13 @@ table.data.sell-table .sell-drill{
     <div class="chart-grid">
       <div class="chart-card">
         <h4>OCC% by Room Type — monthly trend</h4>
-        <div class="chart-sub">2026 (solid) vs 2025 STLY (dashed)</div>
+        <div class="chart-sub" id="rt-sub-occ">2026 (solid) vs 2025 STLY (dashed)</div>
         <div id="rt-chart-occ"></div>
         <div class="chart-legend" id="rt-legend-occ"></div>
       </div>
       <div class="chart-card">
         <h4>ADR by Room Type — monthly trend</h4>
-        <div class="chart-sub">2026 (solid) vs 2025 STLY (dashed)</div>
+        <div class="chart-sub" id="rt-sub-adr">2026 (solid) vs 2025 STLY (dashed)</div>
         <div id="rt-chart-adr"></div>
         <div class="chart-legend" id="rt-legend-adr"></div>
       </div>
@@ -1736,6 +1736,10 @@ table.data.sell-table .sell-drill{
           <div style="display:flex;align-items:center;gap:8px">
             <span class="struct-label">Filter room type</span>
             <div class="rt-filter" id="rt-filter"></div>
+          </div>
+          <div style="display:flex;align-items:center;gap:8px">
+            <span class="struct-label">Year</span>
+            <div id="rt-year-filter" class="bw-mfilter"></div>
           </div>
           <div id="rt-month-filter" class="bw-mfilter"></div>
         </div>
@@ -2903,6 +2907,12 @@ table.data.sell-table .sell-drill{
         <p style="margin:0 0 6px 0">The PMS split Firenze Suite's three categories into six. Still eight units, but the four <i>Camera Matrimoniale Deluxe</i> became <b>Camera Matrimoniale Classic</b> (2), <b>Deluxe</b> (1) and <b>Appartamento Duplex con Giardino</b> (1); the two <i>Suite</i> became <b>Suite Executive</b> (2); and the two <i>Suite con Terrazza</i> became <b>Junior Suite con Giardino</b> (1) and <b>Suite con Giardino</b> (1). The base room type is now <b>Camera Matrimoniale Classic</b>, so every supplement is measured over that.</p>
         <p style="margin:0 0 6px 0">The 2024 and 2025 bookings still carry the old names, so they are translated into the new ones as the data loads. Where one old name maps to one new name the translation is exact. Where a category split, nobody can know which of the new ones a 2024 booking belonged to, so they are dealt out the way real rooms are: the old block becomes as many slots as it had rooms, each booking takes the first slot free for <i>all</i> its nights, and the slot decides the category. The slots are tried <b>in order of preference &mdash; Classic first, then Deluxe, then Appartamento Duplex</b> &mdash; so the entry category fills before the others; over 2024 and 2025 that puts 60% of the block's nights on Classic, 23% on Deluxe and 17% on the Duplex. Bookings are walked through in arrival order, so the answer is always the same. On a night when all four were sold there is no choice left and each category takes one. Sharing them out at random would keep the yearly proportions but break the nightly capacity &mdash; two bookings landing on the Deluxe, which is one room, would read as 200% occupancy that night. It matters less than it sounds for the money: inside each old block the room types sell within about 7% of each other.</p>
         <p style="margin:0 0 6px 0">Cancelled bookings and the technical <i>camera virtuale</i> rows do not take part in the deal: they occupy no room, so letting them hold a slot would push real bookings out. They are still given a category so they do not vanish from the room-type views.</p>
+        <p style="margin:10px 0 6px 0; font-weight:700; color:#5a3a14">Condotta 16: one Trilocale became a Trilocale Deluxe</p>
+        <p style="margin:0 0 6px 0">Still seven units: <b>Bilocale</b> 3, <b>Trilocale</b> 2, <b>Trilocale Deluxe</b> 1, <b>Attico</b> 1. The 2024 and 2025 bookings call them all Trilocale, so they are dealt out the same way as at Firenze Suite &mdash; three slots, first free one wins, Trilocale before Trilocale Deluxe &mdash; which puts roughly two nights in three on the plain Trilocale, matching how the two actually sell now.</p>
+        <p style="margin:0 0 6px 0"><b>When the PMS renames a category</b>, its bookings stop matching the inventory and quietly pile up under <i>Other</i>: the tab keeps drawing, the numbers just go wrong. The suite now fails the moment any property has more than 5% of its nights from 2026 onwards outside the inventory, so a rename shows up the same day instead of weeks later. Repeated spaces in a name are squashed too, after <i>Camera&nbsp;&nbsp;Classic</i> arrived with two of them and read as a different category.</p>
+        <p style="margin:10px 0 6px 0; font-weight:700; color:#5a3a14">Picking a year</p>
+        <p style="margin:0 0 6px 0">The <b>Year</b> row above the table switches the whole tab &mdash; table, totals and both charts &mdash; to any year that has nights on the books, so you can read 2024 and 2025 as they closed and 2027 as it is filling. The list is built from the data, not from fixed years, so it follows the book forward on its own. The month pills and the room-type filter keep working on top of it.</p>
+        <p style="margin:0 0 6px 0">The three pairs of columns always mean the same thing, relative to the year you picked: the first is that year, the second is <b>STLY</b> &mdash; what the year before held at this point of the calendar &mdash; and the third is that same year <b>closed</b>. On a year already finished the second and third match, because by now everything in it had been booked; the gap between them only opens on the current year and the next.</p>
         <p style="margin:10px 0 6px 0; font-weight:700; color:#5a3a14">The ladder, cheapest to dearest</p>
         <p style="margin:0 0 6px 0">Firenze Suite reads in this order everywhere: <b>Camera Matrimoniale Classic</b> (the base), then <b>Deluxe</b>, <b>Suite Executive</b>, <b>Junior Suite con Giardino</b>, <b>Appartamento Duplex con Giardino</b>, <b>Suite con Giardino</b>. That is a commercial decision, not something read off the data &mdash; and the point of fixing it is precisely that a category can sell out of its place, which is what you want to see.</p>
         <p style="margin:0 0 6px 0">Measured on the 2026 nights when each was sold alongside the base, the gaps over the Classic run &minus;&euro;7 for the Deluxe, +&euro;24 Suite Executive, +&euro;52 Junior Suite con Giardino, +&euro;65 Suite con Giardino &mdash; the order holds. The exception is the <b>Appartamento Duplex con Giardino at +&euro;0</b>: it is second from the top of the ladder and sells at the price of the entry room.</p>

@@ -22,7 +22,7 @@
    "sto guardando il codice nuovo o quello in cache?". Si legge nel pannello
    di sincronizzazione (clic sul chip in alto) alla voce "Code version".
    DA AGGIORNARE a ogni modifica di engine.js. */
-const ENGINE_BUILD = '2026-12-24d · Firenze Suite: scala delle tipologie dalla piu economica alla piu cara, override supplemento spostato su Suite Executive';
+const ENGINE_BUILD = '2026-12-29b · rinomini PMS: Camera Classic e Camera Deluxe su firenze, Trilocale Deluxe su condotta, piu la rete che li intercetta';
 const RMES_CLOUD = (function(){
   // Chiavi localStorage da sincronizzare (decisioni + config).
   const SYNC_KEYS = [
@@ -1170,7 +1170,7 @@ const CFG = {
                   202704:{rev:43824.00,  occ:0.83, adr:220},
                 } },
     condotta: { key:'Condotta 16',   label:'Condotta 16',   color:'#3b6b6b',
-                rooms:{'Bilocale':3,'Trilocale':3,'Attico':1},
+                rooms:{'Bilocale':3,'Trilocale':2,'Trilocale Deluxe':1,'Attico':1},
                 baseRT:'Bilocale',
                 roomsTotal:7, rnYear:2555,
                 budgetTotal:557946.90,
@@ -1315,8 +1315,16 @@ function parseCSV(text){
 /* -------- ROOM TYPE NORMALIZE -------- */
 const ROOM_NORMALIZE = {
   /* Firenze Suite, categorie nuove dal 2026. Vanno dichiarate qui una per una:
-     le regole generiche piu' sotto le riscriverebbero in modo diverso. */
+     le regole generiche piu' sotto le riscriverebbero in modo diverso.
+     Il PMS ha cambiato nome due volte: prima "Camera Matrimoniale Classic" e
+     "Deluxe", poi "Camera Classic" e "Camera Deluxe". Si tengono buone tutte
+     le versioni, cosi' lo storico gia' scaricato continua a funzionare e un
+     ritorno al nome vecchio non rompe niente. */
   'camera matrimoniale classic':'Camera Matrimoniale Classic',
+  'camera classic':'Camera Matrimoniale Classic',
+  'camera deluxe':'Deluxe',
+  /* Condotta 16: uno dei tre Trilocale e' diventato Trilocale Deluxe. */
+  'trilocale deluxe':'Trilocale Deluxe',
   'suite executive':'Suite Executive',
   'junior suite con giardino':'Junior Suite con Giardino',
   'suite con giardino':'Suite con Giardino',
@@ -1324,7 +1332,11 @@ const ROOM_NORMALIZE = {
   'suite con terrazza':'Suite con Terrazza',
   'suite con terrazzo':'Suite con Terrazza',
   'camera matrimoniale deluxe':'Camera Matrimoniale Deluxe',
-  'camera deluxe':'Camera Matrimoniale Deluxe',
+  /* 'camera deluxe' stava qui e puntava al vecchio blocco da 4 camere. Dal 2026
+     il PMS lo usa per la Deluxe nuova, che e' una camera sola: la voce e' stata
+     spostata piu' in alto, fra quelle di Firenze Suite. Nei dati 2024-2025 il
+     nome secco "Camera Deluxe" non compare mai - c'era solo "Camera
+     Matrimoniale Deluxe" - quindi niente storico ci passa sopra. */
   'matrimoniale deluxe':'Camera Matrimoniale Deluxe',
   'suite':'Suite',
   'bilocale':'Bilocale',
@@ -1427,7 +1439,11 @@ function rtAlloggiReali(structKey, ref, dIn, esportati){
 }
 function normRoom(s){
   if(!s) return '';
-  const k = s.trim().toLowerCase();
+  /* Gli spazi ripetuti si schiacciano: il PMS ha gia' mandato "Camera  Classic"
+     con due spazi, che a vederlo e' identico a "Camera Classic" ma come chiave
+     sarebbe un'altra categoria, e la differenza non la nota nessuno finche' i
+     numeri non crollano. */
+  const k = s.trim().toLowerCase().replace(/\s+/g, ' ');
   if (ROOM_NORMALIZE[k]) return ROOM_NORMALIZE[k];
   if (k.indexOf(',') === -1){
     if (k.indexOf('junior suite') !== -1 || /\bjunior\b/.test(k)) return 'Junior Suite';
@@ -2389,6 +2405,12 @@ const _RT_STORICO = {
     'Suite con Terrazza':         ['Junior Suite con Giardino', 'Suite con Giardino'],
     'Camera Matrimoniale Deluxe': ['Camera Matrimoniale Classic', 'Camera Matrimoniale Classic',
                                    'Deluxe', 'Appartamento Duplex con Giardino']
+  },
+  condotta: {
+    /* Dei tre Trilocale uno e' diventato Trilocale Deluxe. Lo storico li
+       chiama tutti Trilocale, quindi si ripartiscono con lo stesso criterio:
+       prima il Trilocale semplice, poi il Deluxe. */
+    'Trilocale': ['Trilocale', 'Trilocale', 'Trilocale Deluxe']
   }
 };
 /* Primo passaggio, dentro il loader: serve solo a far riconoscere la riga come
@@ -3222,7 +3244,14 @@ function rtOrdineVista(structKey, lista){
    Per ogni mese di soggiorno e per ogni room type, calcola RN, ADR.
    Capacità per room type = camere(rt) × days del mese.
 */
-function aggRoomType(sel){
+/* L'anno si puo' scegliere: senza argomento resta quello corrente, come prima.
+   ANNO e' l'anno in colonna "OCC '26", PREC e' quello di confronto. I tagli
+   sulla data di prenotazione (STLY) restano riferiti a oggi: su un anno chiuso
+   non mordono - tutto era gia' prenotato - e infatti STLY e Final LY
+   coincidono; su un anno futuro invece dicono quanto c'era a libro allora. */
+function aggRoomType(sel, anno){
+  const ANNO = +anno || CUR_YEAR;
+  const PREC = ANNO - 1;
   const keys = new Set(structKeysFor(sel));
   const roomsMap = structRoomsFor(sel);     // rt -> count
   const rtList = rtOrdineVista(sel, Object.keys(roomsMap));
@@ -3244,13 +3273,13 @@ function aggRoomType(sel){
     for (const k in alloc){
       const ym = +k, y = Math.floor(ym/100), m = ym%100;
       const a = alloc[k];
-      if (isCurrentBk && y===CUR_YEAR){
+      if (isCurrentBk && y===ANNO){
         buc[b.room][m].rnC += a.rn; buc[b.room][m].revC += a.rev;
       }
-      if (isStlyBk && y===PREV_YEAR){
+      if (isStlyBk && y===PREC){
         buc[b.room][m].rnP += a.rn; buc[b.room][m].revP += a.rev;
       }
-      if (y===PREV_YEAR){           // Final LY: l'anno scorso chiuso
+      if (y===PREC){                // Final LY: l'anno prima, chiuso
         buc[b.room][m].rnF += a.rn; buc[b.room][m].revF += a.rev;
       }
     }
@@ -3274,10 +3303,10 @@ function aggRoomType(sel){
     let totC={rn:0,rev:0,cap:0}, totP={rn:0,rev:0,cap:0}, totF={rn:0,rev:0,cap:0};
     for (let m=1;m<=12;m++){
       const v = buc[rt][m];
-      const roomsCur  = effectiveRoomsForMonth(rt, CUR_YEAR, m);
-      const roomsPrev = effectiveRoomsForMonth(rt, PREV_YEAR, m);
-      const capC = roomsCur  * daysInMonth(CUR_YEAR, m);
-      const capP = roomsPrev * daysInMonth(PREV_YEAR, m);
+      const roomsCur  = effectiveRoomsForMonth(rt, ANNO, m);
+      const roomsPrev = effectiveRoomsForMonth(rt, PREC, m);
+      const capC = roomsCur  * daysInMonth(ANNO, m);
+      const capP = roomsPrev * daysInMonth(PREC, m);
       /* Il Final LY sta sullo stesso anno dello STLY, quindi stessa capacita'
          e stesso confine di inventario: cambia solo quali prenotazioni conta. */
       months.push({
@@ -3310,7 +3339,7 @@ function aggRoomType(sel){
       revC: totC.rev, revP: totP.rev, revF: totF.rev,
     };
   }
-  return { rtList, rtData };
+  return { rtList, rtData, anno: ANNO, prec: PREC };
 }
 /* BUDGET 2026
    OTB cumulato per mese (al 30-aprile-style) vs target di budget.
@@ -3965,8 +3994,45 @@ function renderRtMonthFilter(A, sel){
     });
   });
 }
+/* Anno scelto nella tab OCC by Room Type. null = anno corrente, cioe' il
+   comportamento di sempre. Non si sincronizza con le altre tab: qui si guarda
+   la storia di una tipologia, altrove si lavora sul presente. */
+let RT_YEAR = null;
+/* Gli anni proposti sono quelli che hanno davvero notti a libro, piu' l'anno
+   corrente: cosi' l'elenco segue i dati invece di nominare anni fissi che un
+   domani sarebbero vuoti o mancanti. */
+function rtAnniDisponibili(sel){
+  const keys = new Set(structKeysFor(sel));
+  const visti = new Set([CUR_YEAR]);
+  for (const b of BOOKINGS){
+    if (b.cancelled || !keys.has(b.struct) || !b.stayYmds || !b.stayYmds.length) continue;
+    for (const y of b.stayYmds) visti.add(Math.floor(y / 10000));
+  }
+  return [...visti].sort((a, b) => a - b);
+}
+function renderRTYearFilter(sel){
+  const host = document.getElementById('rt-year-filter');
+  if (!host) return;
+  const anni = rtAnniDisponibili(sel);
+  const scelto = RT_YEAR || CUR_YEAR;
+  host.innerHTML = anni.map(a =>
+    `<span class="bw-mpill${a === scelto ? ' on' : ''}" data-rty="${a}">${a}</span>`).join('');
+  host.querySelectorAll('.bw-mpill').forEach(el => {
+    el.addEventListener('click', () => {
+      RT_YEAR = +el.dataset.rty;
+      if (CURRENT_TAB === 'rt'){ try { renderRT(CURRENT_STRUCT); } catch(e){ console.error('renderRT', e); } _TAB_DIRTY['rt'] = false; }
+      else _TAB_DIRTY['rt'] = true;
+    });
+  });
+}
 function renderRT(sel){
-  const A = aggRoomType(sel);
+  const A = aggRoomType(sel, RT_YEAR);
+  renderRTYearFilter(sel);
+  /* i sottotitoli dei grafici dicono quali anni si stanno guardando */
+  for (const id of ['rt-sub-occ','rt-sub-adr']){
+    const el = document.getElementById(id);
+    if (el) el.textContent = A.anno + ' (solid) vs ' + A.prec + ' STLY (dashed)';
+  }
   if (!A.rtList.length){
     document.getElementById('rt-kpis').innerHTML = '<div class="kpi"><div class="kpi-label">No room</div><div class="kpi-val">—</div></div>';
     document.getElementById('rt-monthly').innerHTML = '';
@@ -3984,7 +4050,7 @@ function renderRT(sel){
      come periodo. Resta diverso come BASE nei mesi vecchi: il delta si mostra,
      marcato, e il passaggio del mouse dice di cosa e' fatto. */
   const _mesiSold = [];
-  for (let m = 1; m <= 12; m++) if (!rtInventarioAttendibile(sel, PREV_YEAR, m)) _mesiSold.push(m);
+  for (let m = 1; m <= 12; m++) if (!rtInventarioAttendibile(sel, A.prec, m)) _mesiSold.push(m);
   const _lySold = _mesiSold.length > 0;
   const _lyTip = _lySold
     ? escapeHtml('STLY includes ' + _mesiSold.length + ' rebuilt month'
@@ -4048,10 +4114,14 @@ function renderRT(sel){
      dell'anno scorso, e come l'anno scorso e' poi finito. La differenza fra le
      ultime due e' tutto quello che e' entrato dopo questa data l'anno scorso:
      dice quanto pickup resta ancora da raccogliere su quel mese. */
-  const _YY = String(CUR_YEAR).slice(2);
-  const _T_OTB  = escapeHtml('On the books now for ' + CUR_YEAR + '.');
-  const _T_STLY = escapeHtml('Same point last year: only what existed on this date in ' + PREV_YEAR + '. The fair comparison with the left.');
-  const _T_FIN  = escapeHtml(PREV_YEAR + ' closed. The gap against STLY is the late pickup.');
+  const _YY = String(A.anno).slice(2);
+  const _PY = String(A.prec).slice(2);
+  const _chiuso = A.anno < CUR_YEAR;
+  const _T_OTB  = escapeHtml(_chiuso ? (A.anno + ' as it closed.') : ('On the books now for ' + A.anno + '.'));
+  const _T_STLY = escapeHtml(_chiuso
+    ? ('What ' + A.prec + ' held at this point of the year. On a year already closed it matches the column beside it, because by now everything had been booked.')
+    : ('Same point last year: only what existed on this date in ' + A.prec + '. The fair comparison with the left.'));
+  const _T_FIN  = escapeHtml(A.prec + ' closed. The gap against STLY is the late pickup.');
   let head = `<thead>
     <tr>
       <th rowspan="2" class="rt-corner">Month</th>
@@ -4059,8 +4129,8 @@ function renderRT(sel){
     </tr>
     <tr>
       ${cols.map(_=>`<th class="rt-block-start" title="${_T_OTB}">OCC '${_YY}</th><th title="${_T_OTB}">ADR '${_YY}</th>`
-                   + `<th class="cell-divider" title="${_T_STLY}">OCC STLY</th><th title="${_T_STLY}">ADR STLY</th>`
-                   + `<th class="cell-divider" title="${_T_FIN}">OCC LY fin</th><th title="${_T_FIN}">ADR LY fin</th>`).join('')}
+                   + `<th class="cell-divider" title="${_T_STLY}">OCC STLY '${_PY}</th><th title="${_T_STLY}">ADR STLY '${_PY}</th>`
+                   + `<th class="cell-divider" title="${_T_FIN}">OCC fin '${_PY}</th><th title="${_T_FIN}">ADR fin '${_PY}</th>`).join('')}
     </tr>
   </thead>`;
   const body = [];
@@ -4069,12 +4139,12 @@ function renderRT(sel){
     for (const rt of cols){
       const md = A.rtData[rt].months[m-1];
       r += `
-        ${_rtOccCell(md.occC, sel, CUR_YEAR, m, 'rt-block-start')}
-        ${_rtAdrCell(md.adrC, sel, CUR_YEAR, m, '')}
-        ${_rtOccCell(md.occP, sel, PREV_YEAR, m, 'cell-flat cell-divider')}
-        ${_rtAdrCell(md.adrP, sel, PREV_YEAR, m, 'cell-flat')}
-        ${_rtOccCell(md.occF, sel, PREV_YEAR, m, 'cell-flat cell-divider')}
-        ${_rtAdrCell(md.adrF, sel, PREV_YEAR, m, 'cell-flat')}`;
+        ${_rtOccCell(md.occC, sel, A.anno, m, 'rt-block-start')}
+        ${_rtAdrCell(md.adrC, sel, A.anno, m, '')}
+        ${_rtOccCell(md.occP, sel, A.prec, m, 'cell-flat cell-divider')}
+        ${_rtAdrCell(md.adrP, sel, A.prec, m, 'cell-flat')}
+        ${_rtOccCell(md.occF, sel, A.prec, m, 'cell-flat cell-divider')}
+        ${_rtAdrCell(md.adrF, sel, A.prec, m, 'cell-flat')}`;
     }
     r += '</tr>';
     body.push(r);
@@ -4101,12 +4171,12 @@ function renderRT(sel){
     const adrC = rnC>0 ? revC/rnC : NaN, adrP = rnP>0 ? revP/rnP : NaN;
     const adrF = rnF>0 ? revF/rnF : NaN;
     trow += `
-      ${_rtOccTotCell(occC, sel, CUR_YEAR, monthsSel, 'rt-block-start')}
-      ${_rtAdrTotCell(adrC, sel, CUR_YEAR, monthsSel, '')}
-      ${_rtOccTotCell(occP, sel, PREV_YEAR, monthsSel, 'cell-flat cell-divider')}
-      ${_rtAdrTotCell(adrP, sel, PREV_YEAR, monthsSel, 'cell-flat')}
-      ${_rtOccTotCell(occF, sel, PREV_YEAR, monthsSel, 'cell-flat cell-divider')}
-      ${_rtAdrTotCell(adrF, sel, PREV_YEAR, monthsSel, 'cell-flat')}`;
+      ${_rtOccTotCell(occC, sel, A.anno, monthsSel, 'rt-block-start')}
+      ${_rtAdrTotCell(adrC, sel, A.anno, monthsSel, '')}
+      ${_rtOccTotCell(occP, sel, A.prec, monthsSel, 'cell-flat cell-divider')}
+      ${_rtAdrTotCell(adrP, sel, A.prec, monthsSel, 'cell-flat')}
+      ${_rtOccTotCell(occF, sel, A.prec, monthsSel, 'cell-flat cell-divider')}
+      ${_rtAdrTotCell(adrF, sel, A.prec, monthsSel, 'cell-flat')}`;
   }
   trow+='</tr>';
   document.getElementById('rt-monthly').innerHTML = head + '<tbody>' + body.join('') + trow + '</tbody>';
